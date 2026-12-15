@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Test data of arxmlReader, written by a script: the diagnostic extract: trouble codes, data identifiers, routines, sessions and services -->
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_4-2-2.xsd">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>Demo</SHORT-NAME>
+      <AR-PACKAGES>
+        <AR-PACKAGE>
+          <SHORT-NAME>Diagnostics</SHORT-NAME>
+          <ELEMENTS>
+            <DIAGNOSTIC-CONTRIBUTION-SET>
+              <SHORT-NAME>Contribution</SHORT-NAME>
+            </DIAGNOSTIC-CONTRIBUTION-SET>
+            <DIAGNOSTIC-TROUBLE-CODE-PROPS>
+              <SHORT-NAME>Props</SHORT-NAME>
+            </DIAGNOSTIC-TROUBLE-CODE-PROPS>
+            <DIAGNOSTIC-TROUBLE-CODE-GROUP>
+              <SHORT-NAME>AllCodes</SHORT-NAME>
+            </DIAGNOSTIC-TROUBLE-CODE-GROUP>
+            <DIAGNOSTIC-TROUBLE-CODE-UDS>
+              <SHORT-NAME>P0115</SHORT-NAME>
+              <DTC-PROPS-REF DEST="DIAGNOSTIC-TROUBLE-CODE-PROPS">/Demo/Diagnostics/Props</DTC-PROPS-REF>
+              <SEVERITY>CHECK-AT-NEXT-HALT</SEVERITY>
+              <UDS-DTC-VALUE>0x011500</UDS-DTC-VALUE>
+            </DIAGNOSTIC-TROUBLE-CODE-UDS>
+            <DIAGNOSTIC-TROUBLE-CODE-UDS>
+              <SHORT-NAME>U0100</SHORT-NAME>
+              <UDS-DTC-VALUE>12648448</UDS-DTC-VALUE>
+            </DIAGNOSTIC-TROUBLE-CODE-UDS>
+            <DIAGNOSTIC-TROUBLE-CODE-UDS>
+              <SHORT-NAME>Unnumbered</SHORT-NAME>
+            </DIAGNOSTIC-TROUBLE-CODE-UDS>
+            <DIAGNOSTIC-TROUBLE-CODE-OBD>
+              <SHORT-NAME>P0562</SHORT-NAME>
+              <OBD-DTC-VALUE>0x0562</OBD-DTC-VALUE>
+            </DIAGNOSTIC-TROUBLE-CODE-OBD>
+            <DIAGNOSTIC-EVENT>
+              <SHORT-NAME>CoolantSensorOpen</SHORT-NAME>
+            </DIAGNOSTIC-EVENT>
+            <DIAGNOSTIC-EVENT>
+              <SHORT-NAME>CoolantSensorShort</SHORT-NAME>
+            </DIAGNOSTIC-EVENT>
+            <DIAGNOSTIC-EVENT>
+              <SHORT-NAME>BusOff</SHORT-NAME>
+            </DIAGNOSTIC-EVENT>
+            <DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
+              <SHORT-NAME>Map1</SHORT-NAME>
+              <DIAGNOSTIC-EVENT-REF DEST="DIAGNOSTIC-EVENT">/Demo/Diagnostics/CoolantSensorShort</DIAGNOSTIC-EVENT-REF>
+              <TROUBLE-CODE-UDS-REF DEST="DIAGNOSTIC-TROUBLE-CODE-UDS">/Demo/Diagnostics/P0115</TROUBLE-CODE-UDS-REF>
+            </DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
+            <DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
+              <SHORT-NAME>Map2</SHORT-NAME>
+              <DIAGNOSTIC-EVENT-REF DEST="DIAGNOSTIC-EVENT">/Demo/Diagnostics/CoolantSensorOpen</DIAGNOSTIC-EVENT-REF>
+              <TROUBLE-CODE-UDS-REF DEST="DIAGNOSTIC-TROUBLE-CODE-UDS">/Demo/Diagnostics/P0115</TROUBLE-CODE-UDS-REF>
+            </DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
+            <DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
+              <SHORT-NAME>Map3</SHORT-NAME>
+              <DIAGNOSTIC-EVENT-REF DEST="DIAGNOSTIC-EVENT">/Demo/Diagnostics/BusOff</DIAGNOSTIC-EVENT-REF>
+              <TROUBLE-CODE-UDS-REF DEST="DIAGNOSTIC-TROUBLE-CODE-UDS">/Demo/Diagnostics/U0100</TROUBLE-CODE-UDS-REF>
+            </DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
+            <DIAGNOSTIC-DATA-IDENTIFIER>
+              <SHORT-NAME>VIN</SHORT-NAME>
+              <DATA-ELEMENTS>
+                <DIAGNOSTIC-PARAMETER>
+                  <BIT-OFFSET>0</BIT-OFFSET>
+                  <DATA-ELEMENT>
+                    <DIAGNOSTIC-DATA-ELEMENT>
+                      <SHORT-NAME>Characters</SHORT-NAME>
+                      <MAX-NUMBER-OF-ELEMENTS>17</MAX-NUMBER-OF-ELEMENTS>
+                      <ARRAY-SIZE-SEMANTICS>FIXED-SIZE</ARRAY-SIZE-SEMANTICS>
+                      <SW-DATA-DEF-PROPS>
+                        <SW-DATA-DEF-PROPS-VARIANTS>
+                          <SW-DATA-DEF-PROPS-CONDITIONAL>
+                            <BASE-TYPE-REF DEST="SW-BASE-TYPE">/Demo/BaseTypes/uint8</BASE-TYPE-REF>
+                          </SW-DATA-DEF-PROPS-CONDITIONAL>
+                        </SW-DATA-DEF-PROPS-VARIANTS>
+                      </SW-DATA-DEF-PROPS>
+                    </DIAGNOSTIC-DATA-ELEMENT>
+                  </DATA-ELEMENT>
+                </DIAGNOSTIC-PARAMETER>
+              </DATA-ELEMENTS>
+              <ID>0xF190</ID>
+              <REPRESENTS-VIN>true</REPRESENTS-VIN>
+            </DIAGNOSTIC-DATA-IDENTIFIER>
+            <DIAGNOSTIC-DATA-IDENTIFIER>
+              <SHORT-NAME>Temperatures</SHORT-NAME>
+              <DATA-ELEMENTS>
+                <DIAGNOSTIC-PARAMETER>
+                  <BIT-OFFSET>0</BIT-OFFSET>
+                  <DATA-ELEMENT>
+                    <DIAGNOSTIC-DATA-ELEMENT>
+                      <SHORT-NAME>Coolant</SHORT-NAME>
+                      <SW-DATA-DEF-PROPS>
+                        <SW-DATA-DEF-PROPS-VARIANTS>
+                          <SW-DATA-DEF-PROPS-CONDITIONAL>
+                            <BASE-TYPE-REF DEST="SW-BASE-TYPE">/Demo/BaseTypes/uint8</BASE-TYPE-REF>
+                            <COMPU-METHOD-REF DEST="COMPU-METHOD">/Demo/CompuMethods/CM_Temp</COMPU-METHOD-REF>
+                          </SW-DATA-DEF-PROPS-CONDITIONAL>
+                        </SW-DATA-DEF-PROPS-VARIANTS>
+                      </SW-DATA-DEF-PROPS>
+                    </DIAGNOSTIC-DATA-ELEMENT>
+                  </DATA-ELEMENT>
+                </DIAGNOSTIC-PARAMETER>
+                <DIAGNOSTIC-PARAMETER>
+                  <BIT-OFFSET>8</BIT-OFFSET>
+                  <DATA-ELEMENT>
+                    <DIAGNOSTIC-DATA-ELEMENT>
+                      <SHORT-NAME>Oil</SHORT-NAME>
+                      <SW-DATA-DEF-PROPS>
+                        <SW-DATA-DEF-PROPS-VARIANTS>
+                          <SW-DATA-DEF-PROPS-CONDITIONAL>
+                            <IMPLEMENTATION-DATA-TYPE-REF DEST="IMPLEMENTATION-DATA-TYPE">/Demo/DataTypes/Temp_T</IMPLEMENTATION-DATA-TYPE-REF>
+                          </SW-DATA-DEF-PROPS-CONDITIONAL>
+                        </SW-DATA-DEF-PROPS-VARIANTS>
+                      </SW-DATA-DEF-PROPS>
+                    </DIAGNOSTIC-DATA-ELEMENT>
+                  </DATA-ELEMENT>
+                </DIAGNOSTIC-PARAMETER>
+                <DIAGNOSTIC-PARAMETER>
+                  <BIT-OFFSET>16</BIT-OFFSET>
+                  <DATA-ELEMENT>
+                    <DIAGNOSTIC-DATA-ELEMENT>
+                      <SHORT-NAME>Torque</SHORT-NAME>
+                      <SW-DATA-DEF-PROPS>
+                        <SW-DATA-DEF-PROPS-VARIANTS>
+                          <SW-DATA-DEF-PROPS-CONDITIONAL>
+                            <BASE-TYPE-REF DEST="SW-BASE-TYPE">/Demo/BaseTypes/sint16</BASE-TYPE-REF>
+                            <COMPU-METHOD-REF DEST="COMPU-METHOD">/Demo/CompuMethods/CM_Torque</COMPU-METHOD-REF>
+                          </SW-DATA-DEF-PROPS-CONDITIONAL>
+                        </SW-DATA-DEF-PROPS-VARIANTS>
+                      </SW-DATA-DEF-PROPS>
+                    </DIAGNOSTIC-DATA-ELEMENT>
+                  </DATA-ELEMENT>
+                </DIAGNOSTIC-PARAMETER>
+                <DIAGNOSTIC-PARAMETER>
+                  <BIT-OFFSET>32</BIT-OFFSET>
+                  <DATA-ELEMENT>
+                    <DIAGNOSTIC-DATA-ELEMENT>
+                      <SHORT-NAME>Unknown</SHORT-NAME>
+                      <SW-DATA-DEF-PROPS>
+                        <SW-DATA-DEF-PROPS-VARIANTS>
+                          <SW-DATA-DEF-PROPS-CONDITIONAL/>
+                        </SW-DATA-DEF-PROPS-VARIANTS>
+                      </SW-DATA-DEF-PROPS>
+                    </DIAGNOSTIC-DATA-ELEMENT>
+                  </DATA-ELEMENT>
+                </DIAGNOSTIC-PARAMETER>
+              </DATA-ELEMENTS>
+              <ID>4097</ID>
+            </DIAGNOSTIC-DATA-IDENTIFIER>
+            <DIAGNOSTIC-DATA-IDENTIFIER>
+              <SHORT-NAME>Empty</SHORT-NAME>
+            </DIAGNOSTIC-DATA-IDENTIFIER>
+            <DIAGNOSTIC-ROUTINE>
+              <SHORT-NAME>SelfTest</SHORT-NAME>
+              <ID>0x0203</ID>
+              <REQUEST-RESULT>
+                <SHORT-NAME>Result</SHORT-NAME>
+              </REQUEST-RESULT>
+              <START>
+                <SHORT-NAME>Start</SHORT-NAME>
+              </START>
+            </DIAGNOSTIC-ROUTINE>
+            <DIAGNOSTIC-ROUTINE>
+              <SHORT-NAME>Erase</SHORT-NAME>
+              <ID>65280</ID>
+              <START>
+                <SHORT-NAME>Start</SHORT-NAME>
+              </START>
+              <STOP>
+                <SHORT-NAME>Stop</SHORT-NAME>
+              </STOP>
+            </DIAGNOSTIC-ROUTINE>
+            <DIAGNOSTIC-SESSION>
+              <SHORT-NAME>Default</SHORT-NAME>
+              <ID>1</ID>
+              <P-2-SERVER-MAX>0.05</P-2-SERVER-MAX>
+              <P-2-STAR-SERVER-MAX>5</P-2-STAR-SERVER-MAX>
+            </DIAGNOSTIC-SESSION>
+            <DIAGNOSTIC-SESSION>
+              <SHORT-NAME>Extended</SHORT-NAME>
+              <ID>3</ID>
+              <P-2-SERVER-MAX>0.05</P-2-SERVER-MAX>
+              <P-2-STAR-SERVER-MAX>5</P-2-STAR-SERVER-MAX>
+            </DIAGNOSTIC-SESSION>
+            <DIAGNOSTIC-SECURITY-LEVEL>
+              <SHORT-NAME>Unlocked</SHORT-NAME>
+              <KEY-SIZE>4</KEY-SIZE>
+              <SEED-SIZE>4</SEED-SIZE>
+            </DIAGNOSTIC-SECURITY-LEVEL>
+            <DIAGNOSTIC-ACCESS-PERMISSION>
+              <SHORT-NAME>Always</SHORT-NAME>
+            </DIAGNOSTIC-ACCESS-PERMISSION>
+            <DIAGNOSTIC-ACCESS-PERMISSION>
+              <SHORT-NAME>Extended_Unlocked</SHORT-NAME>
+              <DIAGNOSTIC-SESSION-REFS>
+                <DIAGNOSTIC-SESSION-REF DEST="DIAGNOSTIC-SESSION">/Demo/Diagnostics/Extended</DIAGNOSTIC-SESSION-REF>
+              </DIAGNOSTIC-SESSION-REFS>
+              <SECURITY-LEVEL-REFS>
+                <SECURITY-LEVEL-REF DEST="DIAGNOSTIC-SECURITY-LEVEL">/Demo/Diagnostics/Unlocked</SECURITY-LEVEL-REF>
+              </SECURITY-LEVEL-REFS>
+            </DIAGNOSTIC-ACCESS-PERMISSION>
+            <DIAGNOSTIC-READ-DATA-BY-IDENTIFIER-CLASS>
+              <SHORT-NAME>ReadClass</SHORT-NAME>
+            </DIAGNOSTIC-READ-DATA-BY-IDENTIFIER-CLASS>
+            <DIAGNOSTIC-CUSTOM-SERVICE-CLASS>
+              <SHORT-NAME>CustomClass</SHORT-NAME>
+              <CUSTOM-SERVICE-ID>0xBA</CUSTOM-SERVICE-ID>
+            </DIAGNOSTIC-CUSTOM-SERVICE-CLASS>
+            <DIAGNOSTIC-READ-DATA-BY-IDENTIFIER>
+              <SHORT-NAME>Read_VIN</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Always</ACCESS-PERMISSION-REF>
+              <DATA-IDENTIFIER-REF DEST="DIAGNOSTIC-DATA-IDENTIFIER">/Demo/Diagnostics/VIN</DATA-IDENTIFIER-REF>
+              <READ-CLASS-REF DEST="DIAGNOSTIC-READ-DATA-BY-IDENTIFIER-CLASS">/Demo/Diagnostics/ReadClass</READ-CLASS-REF>
+            </DIAGNOSTIC-READ-DATA-BY-IDENTIFIER>
+            <DIAGNOSTIC-READ-DATA-BY-IDENTIFIER>
+              <SHORT-NAME>Read_Temperatures</SHORT-NAME>
+              <DATA-IDENTIFIER-REF DEST="DIAGNOSTIC-DATA-IDENTIFIER">/Demo/Diagnostics/Temperatures</DATA-IDENTIFIER-REF>
+            </DIAGNOSTIC-READ-DATA-BY-IDENTIFIER>
+            <DIAGNOSTIC-WRITE-DATA-BY-IDENTIFIER>
+              <SHORT-NAME>Write_VIN</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Extended_Unlocked</ACCESS-PERMISSION-REF>
+              <DATA-IDENTIFIER-REF DEST="DIAGNOSTIC-DATA-IDENTIFIER">/Demo/Diagnostics/VIN</DATA-IDENTIFIER-REF>
+            </DIAGNOSTIC-WRITE-DATA-BY-IDENTIFIER>
+            <DIAGNOSTIC-ROUTINE-CONTROL>
+              <SHORT-NAME>Run_SelfTest</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Extended_Unlocked</ACCESS-PERMISSION-REF>
+              <ROUTINE-REF DEST="DIAGNOSTIC-ROUTINE">/Demo/Diagnostics/SelfTest</ROUTINE-REF>
+            </DIAGNOSTIC-ROUTINE-CONTROL>
+            <DIAGNOSTIC-SESSION-CONTROL>
+              <SHORT-NAME>Enter_Extended</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Always</ACCESS-PERMISSION-REF>
+              <DIAGNOSTIC-SESSION-REF DEST="DIAGNOSTIC-SESSION">/Demo/Diagnostics/Extended</DIAGNOSTIC-SESSION-REF>
+            </DIAGNOSTIC-SESSION-CONTROL>
+            <DIAGNOSTIC-SECURITY-ACCESS>
+              <SHORT-NAME>Unlock</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Always</ACCESS-PERMISSION-REF>
+              <REQUEST-SEED-ID>1</REQUEST-SEED-ID>
+              <SECURITY-LEVEL-REF DEST="DIAGNOSTIC-SECURITY-LEVEL">/Demo/Diagnostics/Unlocked</SECURITY-LEVEL-REF>
+            </DIAGNOSTIC-SECURITY-ACCESS>
+            <DIAGNOSTIC-CUSTOM-SERVICE-INSTANCE>
+              <SHORT-NAME>Special</SHORT-NAME>
+              <CUSTOM-SERVICE-CLASS-REF DEST="DIAGNOSTIC-CUSTOM-SERVICE-CLASS">/Demo/Diagnostics/CustomClass</CUSTOM-SERVICE-CLASS-REF>
+            </DIAGNOSTIC-CUSTOM-SERVICE-INSTANCE>
+          </ELEMENTS>
+        </AR-PACKAGE>
+      </AR-PACKAGES>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>

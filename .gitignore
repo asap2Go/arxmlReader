@@ -1,0 +1,17 @@
+# Binaries and test output
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.log
+*.prof
+
+# The schema of AUTOSAR is licensed: it is used locally and never
+# committed.
+*.xsd
+
+# Notes for the coding assistant: the owner's working file, kept locally
+# and not part of the repository.
+CLAUDE.md

@@ -1,0 +1,163 @@
+# arxmlReader
+
+A Go library that reads descriptions of AUTOSAR in the ARXML format (classic platform, release 4):
+single files and sets of files that belong together. It depends on the standard library only.
+
+It is a sibling of [odxReader](https://github.com/asap2Go/odxReader) and
+[calibrationReader](https://github.com/asap2Go/calibrationReader) and built the same way: the files
+are kept as trees of elements, and typed views lie on top of them.
+
+## Contents
+- [What it does](#what-it-does)
+- [Installation](#installation)
+- [Example](#example)
+- [How the data is resolved](#how-the-data-is-resolved)
+- [The views](#the-views)
+- [Scope](#scope)
+- [Tests](#tests)
+- [Repository layout](#repository-layout)
+
+## What it does
+- **Read** ARXML files, one or many, also all files of a folder. Every file is kept as a tree of
+  elements, so everything a file says can be read.
+- **Find** every element with a `SHORT-NAME` by its path, and all elements of a kind.
+- **Resolve references**: follow a reference to its target, in the same or in another file, and
+  find the references that name an element. Paths that start at a package (`REFERENCE-BASE`) are
+  resolved too.
+- **Put together** packages and elements that are split over files.
+- **Communication**: clusters, channels, frame triggerings with their identifiers, frames, PDUs
+  and signals; the values of signals are taken out of a message and written into one.
+- **Data types and conversions**: `COMPU-METHOD` in all its categories and both directions,
+  units, base types, limits, the data types of the application and of the implementation.
+- **Software components**: component types with their ports and interfaces, compositions with
+  their connectors, runnables and events.
+- **Diagnostic extract**: trouble codes, data identifiers, routines, sessions, security levels
+  and the services that use them.
+- **Warnings** for what is wrong with the data without keeping it from being read.
+
+## Installation
+```
+go get github.com/asap2Go/arxmlReader
+```
+
+## Example
+```go
+db, err := arxmlReader.ReadFiles("testdata") // a folder, or the names of files
+if err != nil {
+	return err
+}
+for _, cluster := range db.Clusters() {
+	for _, channel := range cluster.Channels() {
+		for _, triggering := range channel.FrameTriggerings() {
+			id, _ := triggering.Identifier()
+			fmt.Printf("%s 0x%X %s from %v\n", cluster.ShortName, id, triggering.Frame().ShortName, triggering.Senders())
+		}
+	}
+}
+// Powertrain 0x123 EngineFrame from [Engine]
+// ...
+
+frame := db.Frames()[0]
+message := []byte{0x10, 0x27, 0x8C, 0xE5, 0xFF, 0xFD, 0x85, 0x09}
+for _, part := range frame.PDUs() {
+	for _, signal := range part.PDU.Signals() {
+		value, _ := signal.Decode(part.Bytes(message))
+		fmt.Println(signal.Signal.ShortName, "=", value)
+	}
+}
+// EngineSpeed = 2500 1/min
+// CoolantTemp = 30 °C
+// State = running
+// Torque = -1.5 Nm
+// ...
+
+// everything else is reached by its path or by its kind
+speed := db.Find("/Demo/Signals/EngineSpeed")
+system := db.Target(speed.Child("SYSTEM-SIGNAL-REF"))
+all := db.Elements("I-SIGNAL")
+```
+The examples run as part of `go test` (`example_test.go`) with the files in `testdata`.
+
+## How the data is resolved
+A `Database` keeps every file as a tree of elements (`File.Root`, `Element`). On top of the trees
+it resolves what connects the data:
+- **Paths.** Every element with a `SHORT-NAME` has a path: the names of the elements above it
+  and its own, each after a slash (`/Demo/Signals/EngineSpeed`). `Database.Find` returns the
+  element of a path, `Database.Path` the path of an element, `Database.Elements` all elements of
+  a kind (the name of the element, for example `I-SIGNAL`).
+- **References.** An element with the attribute `DEST` names another element by its path.
+  `Database.Target` follows it; `Database.Referrers` returns the references that name an
+  element, which is how "where is this used" is answered. A path that does not begin with a
+  slash starts at the package a `REFERENCE-BASE` names: the one with the label of the attribute
+  `BASE`, or the default one of the packages above the reference.
+- **Split elements.** A package may be in several files, and so may other elements, for example
+  a component whose behavior is in a file of its own. `Database.FindAll` returns all parts. The
+  views read the lists of all parts where that is usual: the ports, behaviors, runnables,
+  events, components and connectors of a component type.
+- **Variants.** Where the files keep content inside `X-VARIANTS / X-CONDITIONAL`, the views read
+  the first variant.
+
+`Database.Warnings` lists what is wrong with the data without keeping it from being read:
+references that lead nowhere, and paths that elements of different kinds share. The library
+writes no log and prints nothing.
+
+## The views
+- **Communication** (`comm.go`). `Clusters` → `Channels` → `FrameTriggerings` (identifier,
+  extended or not, CAN FD, sending and receiving control units) → `Frame` → `PDUs` → `Signals`.
+  A `SignalMapping` reads its signal from the bytes of a PDU (`Decode`: the bits, the internal
+  value by the base type, the physical value by the `COMPU-METHOD`, the unit) and writes it
+  (`Encode`, `EncodeText`, `SetRaw`). Bit 0 of a PDU is the bit of its first byte that counts
+  least; the start position of a little-endian signal is its bit that counts least, the one of
+  a big-endian signal its bit that counts most. Multiplexed PDUs give their parts and their
+  selector field.
+- **Data types and conversions** (`compu.go`, `types.go`). `CompuMethod.ToPhysical`,
+  `ToInternal`, `TextToInternal`, `Texts`. Lines are solved for the way back; a curve
+  (`RAT_FUNC`) has one only if the file gives both directions. `DataType.Props` says how a value
+  is stored and converted: base type, conversion, unit, limits; what an implementation data
+  type that is named adds is filled in, and an application data type gets the base type of the
+  implementation data type it is mapped to.
+- **Software components** (`swc.go`). `Components` with `Ports` (and the `Interface` of each),
+  `Runnables`, `Events`; for a composition `Prototypes` and `Connectors`. `Interface` gives data
+  elements, operations with their arguments, and `Users`: the ports that have it.
+- **Diagnostic extract** (`dext.go`). `DTCs` (with the events mapped to them), `DIDs` with their
+  data elements, `Routines`, `DiagSessions`, `SecurityLevels`, and `DiagServices`: every use of
+  a service of UDS with its service identifier, what it reads or runs, and in which sessions
+  and at which security levels it is allowed.
+
+## Scope
+- **The schema was not at hand.** The views were written from the names of the elements of
+  AUTOSAR release 4 and are tested with files that were written for the tests; these files have
+  not been checked against the schema of AUTOSAR, and no file of a real project has been read
+  yet. The part below the views (trees, paths, references) depends on no name of the schema but
+  `SHORT-NAME`, `DEST`, `AR-PACKAGE` and `REFERENCE-BASE`.
+- Of several variants the first is read; variation points are not evaluated.
+- Numbers are floats: a value of more than 53 bits loses its last bits in a conversion (the bits
+  of a signal are exact up to 64, see `SignalMapping.Raw`).
+- Not done: Ethernet and SOME/IP in detail, the timing of LIN and FlexRay beyond identifier and
+  slot, end-to-end protection, the mapping of signals to ports of components, the adaptive
+  platform. These elements are read and can be walked.
+
+## Tests
+- The tests read the files of a made-up control unit (`testdata`) and constructed cases
+  (`arxml_test.go`).
+- `ARXML_FILES` reads further files and folders and reports what they hold:
+  `ARXML_FILES="a.arxml;folder" go test -run TestExternalFiles -v`.
+- Fuzzing, one target at a time: `go test -run '^$' -fuzz='^FuzzRead$' -fuzztime=10m`.
+
+## Repository layout
+```
+doc.go         the package and which file holds what
+element.go     the tree of elements and the XML reader
+database.go    reading files, paths, references
+number.go      the numbers and limits of the files
+compu.go       COMPU-METHOD
+types.go       units, base types, limits, data types
+comm.go        clusters, frames, PDUs, signals and their values
+swc.go         software components, ports, interfaces
+dext.go        the diagnostic extract
+testdata/      the files of a made-up control unit, written for the tests
+```
+
+## Disclaimer
+This library is not affiliated with AUTOSAR. AUTOSAR is a registered trademark of the AUTOSAR
+development partnership.
