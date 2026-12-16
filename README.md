@@ -181,7 +181,9 @@ The benchmarks are in `bench_test.go`; the numbers of another machine differ.
 - The tests reach 99.9 % of the statements (`go test -cover`).
 - Files are read in goroutines of their own. A panic there could not be caught by the program
   that uses the library, so it is returned as the error of that file.
-- Fuzzing, one target at a time: `go test -run '^$' -fuzz='^FuzzRead$' -fuzztime=10m`. No input
+- Fuzzing, one target at a time: `go test -run '^$' -fuzz='^FuzzRead$' -fuzztime=10m`. `tools/fuzz.sh` and
+  `tools/fuzz.ps1` run all targets one after the other, each for one minute or for the time given
+  (`tools/fuzz.sh 10s`). No input
   may end the program, and what is read has to hold together:
   - `FuzzRead`: any text as an ARXML file; what is read is asked for all its views, and read a
     second time it gives the same warnings.
