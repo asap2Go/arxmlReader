@@ -1,4 +1,6 @@
- [![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader)
+[![Build and Test](https://github.com/asap2Go/arxmlReader/actions/workflows/test.yml/badge.svg)](https://github.com/asap2Go/arxmlReader/actions/workflows/test.yml)
+[![CodeQL](https://github.com/asap2Go/arxmlReader/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/asap2Go/arxmlReader/actions/workflows/codeql-analysis.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader)
 
 # arxmlReader
 
@@ -183,6 +185,11 @@ The benchmarks are in `bench_test.go`; the numbers of another machine differ.
 - The tests reach 99.9 % of the statements (`go test -cover`).
 - Files are read in goroutines of their own. A panic there could not be caught by the program
   that uses the library, so it is returned as the error of that file.
+- On GitHub every pushed commit is built, vetted and tested with the race detector on Linux and
+  Windows, and the licences of what the module is built from are checked (`test.yml`). For
+  `main` the coverage of the tests is measured and shown in the summary of the run
+  (`codacy-coverage.yml`), and the code is scanned by CodeQL, DevSkim and Codacy. The two Codacy
+  workflows send their results once the repository has the secret `CODACY_PROJECT_TOKEN`.
 - Fuzzing, one target at a time: `go test -run '^$' -fuzz='^FuzzRead$' -fuzztime=10m`. `tools/fuzz.sh` and
   `tools/fuzz.ps1` run all targets one after the other, each for one minute or for the time given
   (`tools/fuzz.sh 10s`). With `-keep` (`-Keep`) the inputs a run collects are written to
