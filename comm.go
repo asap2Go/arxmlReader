@@ -603,13 +603,22 @@ func (m *SignalMapping) bits(size int, f func(index, bit, valueBit int)) error {
 		return fmt.Errorf("the signal %s starts at bit %d", m.Signal.ShortName, m.StartPosition)
 	}
 	index, bit := m.StartPosition/8, m.StartPosition%8
+	// the last byte of the signal is known before a bit is touched, so
+	// that a signal that does not fit leaves the message as it was
+	last := (m.StartPosition + length - 1) / 8
+	if m.ByteOrder == BigEndian {
+		last = index
+		if rest := length - bit - 1; rest > 0 {
+			last += (rest + 7) / 8
+		}
+	}
+	if last >= size {
+		return fmt.Errorf("the signal %s does not fit into %d bytes", m.Signal.ShortName, size)
+	}
 	if m.ByteOrder == BigEndian {
 		// from the bit that counts most downwards, into the next byte at
 		// its top bit
 		for i := length - 1; i >= 0; i-- {
-			if index >= size {
-				return fmt.Errorf("the signal %s does not fit into %d bytes", m.Signal.ShortName, size)
-			}
 			f(index, bit, i)
 			if bit--; bit < 0 {
 				index, bit = index+1, 7
@@ -618,9 +627,6 @@ func (m *SignalMapping) bits(size int, f func(index, bit, valueBit int)) error {
 		return nil
 	}
 	for i := 0; i < length; i++ {
-		if index >= size {
-			return fmt.Errorf("the signal %s does not fit into %d bytes", m.Signal.ShortName, size)
-		}
 		f(index, bit, i)
 		if bit++; bit > 7 {
 			index, bit = index+1, 0

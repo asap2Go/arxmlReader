@@ -13,6 +13,7 @@ are kept as trees of elements, and typed views lie on top of them.
 - [Example](#example)
 - [How the data is resolved](#how-the-data-is-resolved)
 - [The views](#the-views)
+- [Speed](#speed)
 - [Scope](#scope)
 - [Tests](#tests)
 - [Repository layout](#repository-layout)
@@ -124,6 +125,23 @@ writes no log and prints nothing.
   a service of UDS with its service identifier, what it reads or runs, and in which sessions
   and at which security levels it is allowed.
 
+## Speed
+Files are read by a reader of their own for the plain shape nearly all XML of this kind has
+(`fastxml.go`). Whatever it does not know for certain it hands to the decoder of the standard
+library, which reads the file instead and words the errors; tests and a fuzz target hold the two
+to the same result. Several files are read at the same time.
+
+Measured with `go test -bench . -benchtime=1s` on two cores of a cloud machine, the median of
+three runs in turns with the first version:
+
+| | first version | now |
+|---|---|---|
+| read a file of 18 MB (400 copies of the buses of the test data) | 574 ms, 32 MB/s | 104 ms, 174 MB/s |
+| decode the seven signals of a message | 5.5 µs, 23 allocations | 1.3 µs, 4 allocations |
+| ask all views for everything in the test files | 315 µs | 275 µs |
+
+The benchmarks are in `bench_test.go`; the numbers of another machine differ.
+
 ## Scope
 - **The schema was not at hand.** The views were written from the names of the elements of
   AUTOSAR release 4 and are tested with files that were written for the tests; these files have
@@ -142,12 +160,29 @@ writes no log and prints nothing.
   (`arxml_test.go`).
 - `ARXML_FILES` reads further files and folders and reports what they hold:
   `ARXML_FILES="a.arxml;folder" go test -run TestExternalFiles -v`.
-- Fuzzing, one target at a time: `go test -run '^$' -fuzz='^FuzzRead$' -fuzztime=10m`.
+- The fast reader is held against the decoder of the standard library with the test files and a
+  list of shapes it reads or hands over (`fastxml_test.go`).
+- The tests reach 99.9 % of the statements (`go test -cover`).
+- Files are read in goroutines of their own. A panic there could not be caught by the program
+  that uses the library, so it is returned as the error of that file.
+- Fuzzing, one target at a time: `go test -run '^$' -fuzz='^FuzzRead$' -fuzztime=10m`. No input
+  may end the program, and what is read has to hold together:
+  - `FuzzRead`: any text as an ARXML file; what is read is asked for all its views, and read a
+    second time it gives the same warnings.
+  - `FuzzFastReader`: any text gives the same tree and the same refusal with the fast reader as
+    with the decoder of the standard library.
+  - `FuzzSignal`: the bits of a signal of any length at any place of a message, in either byte
+    order: refused without a change to the message, or read again, with no bit beside the
+    signal changed. (It found that a signal which did not fit was written as far as the message
+    went before it was refused; the input is kept in `testdata/fuzz`.)
+  - `FuzzCompuMethod`: any conversion with any value, in both directions.
+  - `FuzzNumber`: any text where a file has a number.
 
 ## Repository layout
 ```
 doc.go         the package and which file holds what
-element.go     the tree of elements and the XML reader
+element.go     the tree of elements, and reading a file with the decoder of the standard library
+fastxml.go     the reader for the plain shape of XML that nearly every file has
 database.go    reading files, paths, references
 number.go      the numbers and limits of the files
 compu.go       COMPU-METHOD

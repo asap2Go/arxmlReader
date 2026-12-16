@@ -94,6 +94,18 @@ func ReadFiles(names ...string) (*Database, error) {
 	return ReadDocuments(docs...)
 }
 
+// guarded runs f and turns a panic of it into an error. The files are
+// read in goroutines of their own, where no caller could catch one: it
+// would end the program.
+func guarded(f func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("the file could not be read (an error of the library): %v", r)
+		}
+	}()
+	return f()
+}
+
 // ReadDocuments reads ARXML files that are in memory into one database.
 func ReadDocuments(docs ...Document) (*Database, error) {
 	if len(docs) == 0 {
@@ -112,7 +124,10 @@ func ReadDocuments(docs ...Document) (*Database, error) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			roots[i], errs[i] = parseElements(docs[i].Data)
+			errs[i] = guarded(func() (err error) {
+				roots[i], err = parseElements(docs[i].Data)
+				return err
+			})
 		}(i)
 	}
 	wg.Wait()

@@ -30,7 +30,8 @@
 // Database.Warnings. A Database is not changed after it was read and
 // may be used from several goroutines.
 //
-//   - element.go   the tree of elements and the XML reader
+//   - element.go   the tree of elements and the XML reader of the standard library
+//   - fastxml.go   the fast XML reader for the plain shape of nearly every file
 //   - database.go  reading files, paths, references
 //   - number.go    the numbers and limits of the files
 package arxmlReader

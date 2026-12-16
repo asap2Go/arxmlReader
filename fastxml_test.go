@@ -80,7 +80,9 @@ func TestFastReader(t *testing.T) {
 		`<p:A xmlns:p="urn:x"><p:B p:c="1"/></p:A>`, `<A xmlns="urn:x" xmlns:xsi="` + instanceNamespace + `" xsi:type="T" xsi:schemaLocation="a b"/>`,
 		`<A xmlns:i="` + instanceNamespace + `"><B i:type="T"><C xmlns:i="urn:other" i:type="U"/></B><D i:type="V"/></A>`, `<A i:type="T" xmlns:i="` + instanceNamespace + `"/>`,
 		`<A xml:lang="en" q:r="1"/>`, `<A-B_C.D x-y_z.w="1"/>`, `<A >` + "\n" + `</A >`, `<A b = "1"/>`[:0] + `<A b="1" />`, "<A\tb=\"1\"\n/>", `<A>` + strings.Repeat("x", 100) + `</A>`,
-		`<A>&#9;x&#13;</A>`, `<A>&#x2a;&#x2A;</A>`, `<?xml version="1.0" encoding=UTF-8?><A/>`, `<?xml encoding="UTF-8?><A/>`, `<?xml versions="2" version=?><A/>`, `<?xml x="encoding=" ?><A/>`, "<A>\u00a0x\u0085</A>", `<A b="  spaced  "> spaced </A>`, strings.Repeat("<A>", 256) + strings.Repeat("</A>", 256),
+		`<?xml version="1.0" encoding="ISO-8859-1"?><A/>`, "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><A b=\"\xe4\x80\x9f\">\xb0C \xff</A>",
+		"<?xml version=\"1.0\" encoding=\"Windows-1252\"?><A b=\"\xe4\x80\x9f\">\xb0C \x81\x8d\xff</A>", "<?xml version='1.0' encoding=' latin1 '?><A>\xa0x\x85</A>",
+		`<A>&#9;x&#13;</A>`, `<A>&#x2a;&#x2A;</A>`, `<?xml version="1.0" encoding=UTF-8?><A/>`, `<?xml encoding="UTF-8?><A/>`, `<?xml versions="2" version=?><A/>`, `<?xml x="encoding=" ?><A/>`, `<?xml version=1?><A/>`, `<?xml version=1.0?><A/>`, "<A>\u00a0x\u0085</A>", `<A b="  spaced  "> spaced </A>`, strings.Repeat("<A>", 256) + strings.Repeat("</A>", 256),
 	} {
 		if !compare(t, []byte(text)) {
 			t.Errorf("not read by the fast reader: %q", text)
@@ -90,10 +92,10 @@ func TestFastReader(t *testing.T) {
 	for _, text := range []string{
 		``, ` `, `text`, `<A>`, `</A>`, `<A></B>`, `<A/><B/>`, `<A/>text`, `text<A/>`, `<A b/>`, `<A b=1/>`, `<A b="1"c="2"/>`, `<A b="<"/>`, `<A b="1"`, `<A`, `<`, `<A/`, `<1A/>`, `<-A/>`, `<A:/>`, `<:A/>`, `<a:b:c/>`,
 		`<Ä/>`, `<A ä="1"/>`, `<A>&unknown;</A>`, `<A>&#0;</A>`, `<A>&#xD800;</A>`, `<A>&#1114112;</A>`, `<A>&#x;</A>`, `<A>&#;</A>`, `<A>&amp</A>`, `<A>& </A>`, `<A>&#65</A>`, `<A>]]></A>`,
-		`<!DOCTYPE A><A/>`, `<?pi x?><A/>`, `<A><?pi x?></A>`, `<?xml version="1.1"?><A/>`, `<?xml version="1.0" encoding="ISO-8859-1"?><A/>`, `<?xmlx?><A/>`, `<?xml version="1.0"`, `<A><!-- a -- b --></A>`,
+		`<!DOCTYPE A><A/>`, `<?pi x?><A/>`, `<A><?pi x?></A>`, `<?xml version="1.1"?><A/>`, `<?xml version="1.0" encoding="EBCDIC"?><A/>`, `<?xmlx?><A/>`, `<?xml version="1.0"`, `<A><!-- a -- b --></A>`,
 		`<A><!-- open</A>`, `<A><![CDATA[open</A>`, `<A><!ELEMENT></A>`, "<A>\x00</A>", "<A>\x1f</A>", "<A>\xff</A>", "<A>\uffff</A>", "<A>\ufffe</A>", "<A b=\"\x01\"/>", strings.Repeat("<A>", 257) + strings.Repeat("</A>", 257),
 		`<A>&#12345678;</A>`, `<A>&#xFFFFFFFFF;</A>`, `<A>&#X41;</A>`, `<A>&#x4G;</A>`, `<A>&#4a;</A>`, `<?xml?><A/>`, `<?xml version="1.0"?><A></A`, `<A></A  x>`, `<A b="1"/x>`, `<A b="1`, `<A b='1"/>`, `<A>&#xFFFE;</A>`,
-		"<A>ï¿", `<A></AB>`, `<AB></A>`,
+		"<A>ï¿", `<A></AB>`, `<AB></A>`, `<A b="&unknown;"/>`, `<A b="&#0;"/>`,
 	} {
 		if compare(t, []byte(text)) {
 			t.Errorf("read by the fast reader: %q", text)

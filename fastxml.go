@@ -207,28 +207,72 @@ func charRef(name []byte) (rune, bool) {
 
 // declaration reads the XML declaration at the start of the data and
 // returns where it ends. ok is false if it says something fastParse
-// does not read: another version, another encoding than UTF-8. Data
-// without a declaration is fine.
-func declaration(data []byte) (end int, ok bool) {
+// does not read: another version, an encoding that is not known. high
+// says that the data is in a coding of one byte for a character: its
+// table for the bytes 0x80 to 0x9F, which is latin1 for ISO 8859-1.
+// Data without a declaration is fine.
+func declaration(data []byte) (end int, high *[32]rune, ok bool) {
 	if !bytes.HasPrefix(data, []byte("<?xml")) {
-		return 0, true
+		return 0, nil, true
 	}
 	if len(data) < 6 || !isSpace(data[5]) {
-		return 0, false
+		return 0, nil, false
 	}
 	stop := bytes.Index(data, []byte("?>"))
 	if stop < 0 {
-		return 0, false
+		return 0, nil, false
 	}
 	content := string(data[5:stop])
 	if version := pseudoAttr("version", content); version != "" && version != "1.0" {
-		return 0, false
+		return 0, nil, false
 	}
+	// the same names as charsetReader knows
 	switch strings.ToLower(strings.TrimSpace(pseudoAttr("encoding", content))) {
 	case "", "utf-8", "utf8", "us-ascii", "ascii", "utf-16", "utf-16le", "utf-16be": // UTF-16 was converted by its byte order mark
-		return stop + 2, true
+		return stop + 2, nil, true
+	case "iso-8859-1", "iso8859-1", "latin1", "latin-1":
+		return stop + 2, &latin1, true
+	case "windows-1252", "cp1252":
+		return stop + 2, &windows1252, true
 	}
-	return 0, false
+	return 0, nil, false
+}
+
+// latin1 are the characters of the bytes 0x80 to 0x9F in ISO 8859-1:
+// the control characters of the same numbers.
+var latin1 = func() (t [32]rune) {
+	for i := range t {
+		t[i] = rune(0x80 + i)
+	}
+	return t
+}()
+
+// singleByte turns data in a coding of one byte for a character into
+// UTF-8. Data without a byte above 0x7F is returned as it is.
+func singleByte(data []byte, high *[32]rune) []byte {
+	first := -1
+	for i, b := range data {
+		if b >= 0x80 {
+			first = i
+			break
+		}
+	}
+	if first < 0 {
+		return data
+	}
+	out := make([]byte, first, len(data)+len(data)/8+16)
+	copy(out, data)
+	for _, b := range data[first:] {
+		switch {
+		case b < 0x80:
+			out = append(out, b)
+		case b <= 0x9F:
+			out = utf8.AppendRune(out, high[b-0x80])
+		default:
+			out = append(out, 0xC0|b>>6, 0x80|b&0x3F)
+		}
+	}
+	return out
 }
 
 // pseudoAttr finds name="value" in the content of an XML declaration
@@ -264,8 +308,14 @@ func pseudoAttr(name, s string) string {
 // fastParse reads a document into a tree of elements. ok is false if
 // the document is not of the plain shape it reads, see above.
 func fastParse(data []byte) (root *Element, ok bool) {
-	start, ok := declaration(data)
-	if !ok || !plain(data) {
+	start, high, ok := declaration(data)
+	if !ok {
+		return nil, false
+	}
+	if high != nil {
+		data = singleByte(data, high) // the declaration is ASCII and keeps its length
+	}
+	if !plain(data) {
 		return nil, false
 	}
 	p := &fastParser{data: data, pos: start, strings: make(map[string]string, 512)}

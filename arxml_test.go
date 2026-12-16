@@ -162,6 +162,9 @@ func TestWarnings(t *testing.T) {
 	}; !reflect.DeepEqual(db.Warnings(), want) {
 		t.Errorf("warnings:\n%s", strings.Join(db.Warnings(), "\n"))
 	}
+	if ref := db.Find("/P/S").Child("SYSTEM-SIGNAL-REF"); db.Target(ref) != nil {
+		t.Error("a reference whose path starts nowhere has a target")
+	}
 	// the element of the kind a reference names is the one it leads to
 	both := snippet(t, `<AR-PACKAGE><SHORT-NAME>P</SHORT-NAME><ELEMENTS><UNIT><SHORT-NAME>Twice</SHORT-NAME></UNIT><COMPU-METHOD><SHORT-NAME>Twice</SHORT-NAME></COMPU-METHOD>
 		<I-SIGNAL><SHORT-NAME>S</SHORT-NAME><A-REF DEST="COMPU-METHOD">/P/Twice</A-REF><B-REF DEST="UNIT">/P/Twice</B-REF><C-REF DEST="OTHER">/P/Twice</C-REF></I-SIGNAL></ELEMENTS></AR-PACKAGE>`)
@@ -1064,5 +1067,16 @@ func TestUnreadableFile(t *testing.T) {
 	}
 	if _, err := ReadFiles(t.TempDir()); err == nil {
 		t.Error("an empty folder is a database")
+	}
+}
+
+// A panic while a file is read becomes an error of that file.
+func TestGuarded(t *testing.T) {
+	if err := guarded(func() error { return nil }); err != nil {
+		t.Error(err)
+	}
+	var list []int
+	if err := guarded(func() error { return fmt.Errorf("%d", list[3]) }); err == nil || !strings.Contains(err.Error(), "index out of range") {
+		t.Errorf("a panic: %v", err)
 	}
 }
