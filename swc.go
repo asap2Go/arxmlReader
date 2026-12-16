@@ -1,134 +1,193 @@
 package arxmlReader
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
+
+// ComponentKind is the kind of a software component type: the name of
+// its element without -SW-COMPONENT-TYPE.
+type ComponentKind string
+
+// The kinds of software component type of the classic platform.
+const (
+	ComponentApplication         ComponentKind = "APPLICATION"
+	ComponentComposition         ComponentKind = "COMPOSITION"
+	ComponentSensorActuator      ComponentKind = "SENSOR-ACTUATOR"
+	ComponentService             ComponentKind = "SERVICE"
+	ComponentComplexDeviceDriver ComponentKind = "COMPLEX-DEVICE-DRIVER"
+	ComponentECUAbstraction      ComponentKind = "ECU-ABSTRACTION"
+	ComponentNVBlock             ComponentKind = "NV-BLOCK"
+	ComponentParameter           ComponentKind = "PARAMETER"
+	ComponentServiceProxy        ComponentKind = "SERVICE-PROXY"
+)
 
 // Component is a software component type: an application component, a
 // composition of components, a service, a driver and the other kinds.
 type Component struct {
-	Element   *Element
-	ShortName string
-	// Kind is the name of the element without -SW-COMPONENT-TYPE:
-	// APPLICATION, COMPOSITION, SENSOR-ACTUATOR, SERVICE,
-	// COMPLEX-DEVICE-DRIVER, ECU-ABSTRACTION, NV-BLOCK, PARAMETER,
-	// SERVICE-PROXY.
-	Kind string
-
-	db *Database
+	View
+	// Kind is the name of the element without -SW-COMPONENT-TYPE.
+	Kind ComponentKind
 }
+
+// PortDirection says whether a port provides its interface, requires it
+// or does both.
+type PortDirection string
+
+// The directions of a port, by the element of the port:
+// P-PORT-PROTOTYPE, R-PORT-PROTOTYPE and PR-PORT-PROTOTYPE.
+const (
+	PortProvided         PortDirection = "P"
+	PortRequired         PortDirection = "R"
+	PortProvidedRequired PortDirection = "PR"
+)
 
 // Port is a port of a component: where it offers or needs an
 // interface.
 type Port struct {
-	Element   *Element
-	ShortName string
+	View
 	// Direction is P for a port that provides, R for one that requires,
 	// PR for one that does both.
-	Direction string
+	Direction PortDirection
 	// Interface is the interface of the port, nil if it is in none of the
 	// files.
 	Interface *Interface
 }
 
+// InterfaceKind is the kind of a port interface: the name of its element
+// without -INTERFACE.
+type InterfaceKind string
+
+// The kinds of port interface of the classic platform. An interface of
+// another kind has the name of its element without -INTERFACE all the
+// same.
+const (
+	InterfaceSenderReceiver InterfaceKind = "SENDER-RECEIVER"
+	InterfaceClientServer   InterfaceKind = "CLIENT-SERVER"
+	InterfaceModeSwitch     InterfaceKind = "MODE-SWITCH"
+	InterfaceParameter      InterfaceKind = "PARAMETER"
+	InterfaceNVData         InterfaceKind = "NV-DATA"
+	InterfaceTrigger        InterfaceKind = "TRIGGER"
+)
+
 // Interface is a port interface.
 type Interface struct {
-	Element   *Element
-	ShortName string
-	// Kind is the name of the element without -INTERFACE:
-	// SENDER-RECEIVER, CLIENT-SERVER, MODE-SWITCH, PARAMETER, NV-DATA,
-	// TRIGGER.
-	Kind string
+	View
+	// Kind is the name of the element without -INTERFACE.
+	Kind InterfaceKind
 	// IsService says that the interface is one of a service of the basic
 	// software (IS-SERVICE).
 	IsService bool
-
-	db *Database
 }
+
+// ArgumentDirection is the DIRECTION of an argument of an operation.
+type ArgumentDirection string
+
+// The directions of an argument.
+const (
+	ArgumentIn    ArgumentDirection = "IN"
+	ArgumentOut   ArgumentDirection = "OUT"
+	ArgumentInOut ArgumentDirection = "INOUT"
+)
 
 // DataElement is a piece of data of an interface: a data element of a
 // sender-receiver interface, a parameter, a piece of non-volatile
 // data, or the argument of an operation.
 type DataElement struct {
-	Element   *Element
-	ShortName string
+	View
 	// Type is the data type, nil if it is in none of the files.
 	Type *DataType
-	// Direction is IN, OUT or INOUT for the argument of an operation, ""
+	// Direction is the direction of the argument of an operation, ""
 	// otherwise.
-	Direction string
+	Direction ArgumentDirection
 }
 
 // Operation is an operation of a client-server interface.
 type Operation struct {
-	Element   *Element
-	ShortName string
+	View
 	Arguments []*DataElement
-	// PossibleErrors are the SHORT-NAMEs of the errors the operation may
-	// answer with.
-	PossibleErrors []string
+	// PossibleErrors are the errors the operation may answer with, in the
+	// order of the file; one that is in none of the files is left out.
+	PossibleErrors []*ApplicationError
 }
+
+// ApplicationError is an APPLICATION-ERROR: an error that the operations
+// of a client-server interface may answer with.
+type ApplicationError struct {
+	View
+}
+
+// Code returns the number of the error (ERROR-CODE); ok is false if the
+// file gives none.
+func (a *ApplicationError) Code() (int, bool) { return integer(a.Element.Child("ERROR-CODE")) }
 
 // Runnable is a RUNNABLE-ENTITY: a function of a component that the
 // run-time environment calls.
 type Runnable struct {
-	Element   *Element
-	ShortName string
+	View
 	// Symbol is the name of the function in the code.
 	Symbol string
-	// MinStartInterval is the least time in seconds between two starts.
-	MinStartInterval float64
+	// MinStartInterval is the least time between two starts, 0 if the
+	// file gives none.
+	MinStartInterval time.Duration
 	// Concurrent says that the function may run several times at once.
 	Concurrent bool
 }
 
 // Event is an event of a component: what makes a runnable start.
 type Event struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is the name of the element: TIMING-EVENT, INIT-EVENT,
 	// DATA-RECEIVED-EVENT, OPERATION-INVOKED-EVENT and others.
 	Kind string
-	// Runnable is the SHORT-NAME of the runnable the event starts.
-	Runnable string
-	// Period is the time in seconds between two starts by a TIMING-EVENT,
-	// 0 for other events.
-	Period float64
+	// Runnable is the runnable the event starts, nil if it is in none of
+	// the files.
+	Runnable *Runnable
+	// Period is the time between two starts by a TIMING-EVENT, 0 for
+	// other events.
+	Period time.Duration
 }
 
 // Prototype is a component inside a composition.
 type Prototype struct {
-	Element   *Element
-	ShortName string
+	View
 	// Type is the type of the component, nil if it is in none of the
 	// files.
 	Type *Component
 }
 
-// Connector connects two ports inside a composition.
+// ConnectorKind is the kind of a connector: the name of its element
+// without -SW-CONNECTOR.
+type ConnectorKind string
+
+// The kinds of connector.
+const (
+	ConnectorAssembly    ConnectorKind = "ASSEMBLY"
+	ConnectorDelegation  ConnectorKind = "DELEGATION"
+	ConnectorPassThrough ConnectorKind = "PASS-THROUGH"
+)
+
+// Connector connects two ports inside a composition. A port or a
+// component that is in none of the files is nil.
 type Connector struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is ASSEMBLY for a connection between two components of the
 	// composition, DELEGATION for one between a component and a port of
 	// the composition itself, PASS-THROUGH for one between two ports of
 	// the composition.
-	Kind string
+	Kind ConnectorKind
 	// An assembly: the component that provides with its port, and the
-	// one that requires with its port, by the SHORT-NAMEs of the
-	// prototypes and of the ports.
-	ProviderComponent, ProviderPort   string
-	RequesterComponent, RequesterPort string
+	// one that requires with its port. The components are the prototypes
+	// inside the composition, the ports are those of their types.
+	ProviderComponent  *Prototype
+	ProviderPort       *Port
+	RequesterComponent *Prototype
+	RequesterPort      *Port
 	// A delegation: the port inside is ProviderPort of ProviderComponent
 	// or RequesterPort of RequesterComponent, and OuterPort is the port of
-	// the composition.
-	OuterPort string
-}
-
-// last returns the last SHORT-NAME of the path a reference names.
-func last(ref *Element) string {
-	if ref == nil {
-		return ""
-	}
-	return ref.Text[strings.LastIndexByte(ref.Text, '/')+1:]
+	// the composition. A pass-through: ProviderPort and RequesterPort are
+	// ports of the composition, and there are no components.
+	OuterPort *Port
 }
 
 // Components returns the software component types of all files.
@@ -156,32 +215,39 @@ func (db *Database) component(e *Element) *Component {
 	if e == nil || !strings.HasSuffix(e.Name, "-SW-COMPONENT-TYPE") {
 		return nil
 	}
-	return &Component{Element: e, ShortName: e.ShortName(), Kind: strings.TrimSuffix(e.Name, "-SW-COMPONENT-TYPE"), db: db}
+	return &Component{View: db.view(e), Kind: ComponentKind(strings.TrimSuffix(e.Name, "-SW-COMPONENT-TYPE"))}
 }
-
-// Path returns the path of the component type.
-func (c *Component) Path() string { return c.db.paths[c.Element] }
 
 // Ports returns the ports of the component.
 func (c *Component) Ports() []*Port {
 	var out []*Port
 	for _, e := range c.db.merged(c.Element, "PORTS") {
-		p := &Port{Element: e, ShortName: e.ShortName()}
-		var ref *Element
-		switch e.Name {
-		case "P-PORT-PROTOTYPE":
-			p.Direction, ref = "P", e.Child("PROVIDED-INTERFACE-TREF")
-		case "R-PORT-PROTOTYPE":
-			p.Direction, ref = "R", e.Child("REQUIRED-INTERFACE-TREF")
-		case "PR-PORT-PROTOTYPE":
-			p.Direction, ref = "PR", e.Child("PROVIDED-REQUIRED-INTERFACE-TREF")
-		default:
-			continue
+		if p := c.db.port(e); p != nil {
+			out = append(out, p)
 		}
-		p.Interface = c.db.portInterface(c.db.Target(ref))
-		out = append(out, p)
 	}
 	return out
+}
+
+// port returns a view of a port prototype, nil for another element.
+func (db *Database) port(e *Element) *Port {
+	if e == nil {
+		return nil
+	}
+	p := &Port{View: db.view(e)}
+	var ref *Element
+	switch e.Name {
+	case "P-PORT-PROTOTYPE":
+		p.Direction, ref = PortProvided, e.Child("PROVIDED-INTERFACE-TREF")
+	case "R-PORT-PROTOTYPE":
+		p.Direction, ref = PortRequired, e.Child("REQUIRED-INTERFACE-TREF")
+	case "PR-PORT-PROTOTYPE":
+		p.Direction, ref = PortProvidedRequired, e.Child("PROVIDED-REQUIRED-INTERFACE-TREF")
+	default:
+		return nil
+	}
+	p.Interface = db.portInterface(db.Target(ref))
+	return p
 }
 
 // behaviors returns the internal behaviors of the component, of all
@@ -202,12 +268,21 @@ func (c *Component) Runnables() []*Runnable {
 	var out []*Runnable
 	for _, b := range c.behaviors() {
 		for _, e := range c.db.merged(b, "RUNNABLES") {
-			r := &Runnable{Element: e, ShortName: e.ShortName(), Symbol: e.Value("SYMBOL"), Concurrent: isTrue(e.Value("CAN-BE-INVOKED-CONCURRENTLY"))}
-			r.MinStartInterval, _ = number(e.Child("MINIMUM-START-INTERVAL"))
-			out = append(out, r)
+			if r := c.db.runnable(e); r != nil {
+				out = append(out, r)
+			}
 		}
 	}
 	return out
+}
+
+func (db *Database) runnable(e *Element) *Runnable {
+	if e == nil || e.Name != "RUNNABLE-ENTITY" {
+		return nil
+	}
+	r := &Runnable{View: db.view(e), Symbol: e.Value("SYMBOL"), Concurrent: isTrue(e.Value("CAN-BE-INVOKED-CONCURRENTLY"))}
+	r.MinStartInterval, _ = duration(e.Child("MINIMUM-START-INTERVAL"))
+	return r
 }
 
 // Events returns the events of the component.
@@ -215,8 +290,8 @@ func (c *Component) Events() []*Event {
 	var out []*Event
 	for _, b := range c.behaviors() {
 		for _, e := range c.db.merged(b, "EVENTS") {
-			ev := &Event{Element: e, ShortName: e.ShortName(), Kind: e.Name, Runnable: last(e.Child("START-ON-EVENT-REF"))}
-			ev.Period, _ = number(e.Child("PERIOD"))
+			ev := &Event{View: c.db.view(e), Kind: e.Name, Runnable: c.db.runnable(c.db.Target(e.Child("START-ON-EVENT-REF")))}
+			ev.Period, _ = duration(e.Child("PERIOD"))
 			out = append(out, ev)
 		}
 	}
@@ -227,25 +302,33 @@ func (c *Component) Events() []*Event {
 func (c *Component) Prototypes() []*Prototype {
 	var out []*Prototype
 	for _, e := range c.db.merged(c.Element, "COMPONENTS") {
-		out = append(out, &Prototype{Element: e, ShortName: e.ShortName(), Type: c.db.component(c.db.Target(e.Child("TYPE-TREF")))})
+		out = append(out, c.db.prototype(e))
 	}
 	return out
+}
+
+func (db *Database) prototype(e *Element) *Prototype {
+	if e == nil {
+		return nil
+	}
+	return &Prototype{View: db.view(e), Type: db.component(db.Target(e.Child("TYPE-TREF")))}
 }
 
 // Connectors returns the connections inside a composition.
 func (c *Component) Connectors() []*Connector {
 	var out []*Connector
-	for _, e := range c.db.merged(c.Element, "CONNECTORS") {
-		k := &Connector{Element: e, ShortName: e.ShortName(), Kind: strings.TrimSuffix(e.Name, "-SW-CONNECTOR")}
+	db := c.db
+	for _, e := range db.merged(c.Element, "CONNECTORS") {
+		k := &Connector{View: db.view(e), Kind: ConnectorKind(strings.TrimSuffix(e.Name, "-SW-CONNECTOR"))}
 		provider, requester := e.Child("PROVIDER-IREF"), e.Child("REQUESTER-IREF")
 		if inner := e.Child("INNER-PORT-IREF"); inner != nil {
 			provider, requester = inner.Child("P-PORT-IN-COMPOSITION-INSTANCE-REF"), inner.Child("R-PORT-IN-COMPOSITION-INSTANCE-REF")
-			k.OuterPort = last(e.Child("OUTER-PORT-REF"))
+			k.OuterPort = db.port(db.Target(e.Child("OUTER-PORT-REF")))
 		}
-		k.ProviderComponent, k.ProviderPort = last(provider.Child("CONTEXT-COMPONENT-REF")), last(provider.Child("TARGET-P-PORT-REF"))
-		k.RequesterComponent, k.RequesterPort = last(requester.Child("CONTEXT-COMPONENT-REF")), last(requester.Child("TARGET-R-PORT-REF"))
+		k.ProviderComponent, k.ProviderPort = db.prototype(db.Target(provider.Child("CONTEXT-COMPONENT-REF"))), db.port(db.Target(provider.Child("TARGET-P-PORT-REF")))
+		k.RequesterComponent, k.RequesterPort = db.prototype(db.Target(requester.Child("CONTEXT-COMPONENT-REF"))), db.port(db.Target(requester.Child("TARGET-R-PORT-REF")))
 		if e.Name == "PASS-THROUGH-SW-CONNECTOR" {
-			k.ProviderPort, k.RequesterPort = last(e.Child("PROVIDED-OUTER-PORT-REF")), last(e.Child("REQUIRED-OUTER-PORT-REF"))
+			k.ProviderPort, k.RequesterPort = db.port(db.Target(e.Child("PROVIDED-OUTER-PORT-REF"))), db.port(db.Target(e.Child("REQUIRED-OUTER-PORT-REF")))
 		}
 		out = append(out, k)
 	}
@@ -278,11 +361,8 @@ func (db *Database) portInterface(e *Element) *Interface {
 	if e == nil || !strings.HasSuffix(e.Name, "-INTERFACE") {
 		return nil
 	}
-	return &Interface{Element: e, ShortName: e.ShortName(), Kind: strings.TrimSuffix(e.Name, "-INTERFACE"), IsService: isTrue(e.Value("IS-SERVICE")), db: db}
+	return &Interface{View: db.view(e), Kind: InterfaceKind(strings.TrimSuffix(e.Name, "-INTERFACE")), IsService: isTrue(e.Value("IS-SERVICE"))}
 }
-
-// Path returns the path of the interface.
-func (i *Interface) Path() string { return i.db.paths[i.Element] }
 
 // DataElements returns the pieces of data of the interface: the data
 // elements of a sender-receiver interface, the parameters of a
@@ -301,37 +381,42 @@ func (i *Interface) DataElements() []*DataElement {
 }
 
 func (db *Database) dataElement(e *Element) *DataElement {
-	return &DataElement{Element: e, ShortName: e.ShortName(), Type: db.dataType(db.Target(e.Child("TYPE-TREF"))), Direction: e.Value("DIRECTION")}
+	return &DataElement{View: db.view(e), Type: db.dataType(db.Target(e.Child("TYPE-TREF"))), Direction: ArgumentDirection(e.Value("DIRECTION"))}
 }
 
 // Operations returns the operations of a client-server interface.
 func (i *Interface) Operations() []*Operation {
 	var out []*Operation
 	for _, e := range i.Element.Child("OPERATIONS").All("CLIENT-SERVER-OPERATION") {
-		op := &Operation{Element: e, ShortName: e.ShortName()}
+		op := &Operation{View: i.db.view(e)}
 		for _, a := range e.Child("ARGUMENTS").All("ARGUMENT-DATA-PROTOTYPE") {
 			op.Arguments = append(op.Arguments, i.db.dataElement(a))
 		}
 		for _, ref := range e.Child("POSSIBLE-ERROR-REFS").All("POSSIBLE-ERROR-REF") {
-			op.PossibleErrors = append(op.PossibleErrors, last(ref))
+			if a := i.db.applicationError(i.db.Target(ref)); a != nil {
+				op.PossibleErrors = append(op.PossibleErrors, a)
+			}
 		}
 		out = append(out, op)
 	}
 	return out
 }
 
-// Errors returns the errors a client-server interface knows, by their
-// SHORT-NAMEs with their codes.
-func (i *Interface) Errors() map[string]int {
-	list := i.Element.Child("POSSIBLE-ERRORS").All("APPLICATION-ERROR")
-	if len(list) == 0 {
-		return nil
-	}
-	out := make(map[string]int, len(list))
-	for _, e := range list {
-		out[e.ShortName()], _ = integer(e.Child("ERROR-CODE"))
+// Errors returns the errors a client-server interface knows, in the
+// order of the file.
+func (i *Interface) Errors() []*ApplicationError {
+	var out []*ApplicationError
+	for _, e := range i.Element.Child("POSSIBLE-ERRORS").All("APPLICATION-ERROR") {
+		out = append(out, i.db.applicationError(e))
 	}
 	return out
+}
+
+func (db *Database) applicationError(e *Element) *ApplicationError {
+	if e == nil || e.Name != "APPLICATION-ERROR" {
+		return nil
+	}
+	return &ApplicationError{View: db.view(e)}
 }
 
 // Users returns the ports that have the interface, each with the
@@ -358,6 +443,8 @@ func (i *Interface) Users() []*PortUse {
 
 // PortUse is a port with the component it belongs to.
 type PortUse struct {
+	_ [0]func() // handed out as a pointer: not compared
+
 	Component *Component
 	Port      *Port
 }

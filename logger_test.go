@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -60,7 +61,7 @@ func TestSetLogger(t *testing.T) {
 		t.Errorf("the log of the demo files, which have %d warnings:\n%s", len(warnings), text)
 	}
 	for _, w := range warnings {
-		if !strings.Contains(text, "/Missing") || !strings.Contains(text, strings.SplitN(w, ":", 2)[0]) {
+		if !strings.Contains(text, "/Missing") || !strings.Contains(text, "msg="+strconv.Quote(w.String())) {
 			t.Errorf("the warning %q is not in the log:\n%s", w, text)
 		}
 	}
@@ -78,8 +79,8 @@ func TestSetLogger(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if w := db.Warnings(); len(w) != maxWarnings {
-			t.Fatalf("%d warnings are kept", len(w))
+		if w := db.Warnings(); len(w) != maxWarnings || db.SkippedWarnings() != 5 {
+			t.Fatalf("%d warnings are kept, %d skipped", len(w), db.SkippedWarnings())
 		}
 		if want := map[slog.Level]int{slog.LevelWarn: maxWarnings + 5, slog.LevelError: 0}[level]; count(buf.String(), "WARN") != want {
 			t.Errorf("%d warnings in a log from %v on, want %d", count(buf.String(), "WARN"), level, want)

@@ -2,43 +2,46 @@ package arxmlReader
 
 import (
 	"math"
-	"sort"
 	"strings"
+	"time"
+)
+
+// Severity is the SEVERITY of a trouble code.
+type Severity string
+
+// The values of SEVERITY.
+const (
+	SeverityNone            Severity = "NO-SEVERITY"
+	SeverityMaintenanceOnly Severity = "MAINTENANCE-ONLY"
+	SeverityCheckAtNextHalt Severity = "CHECK-AT-NEXT-HALT"
+	SeverityImmediately     Severity = "IMMEDIATELY"
 )
 
 // DTC is a diagnostic trouble code of the diagnostic extract
 // (DIAGNOSTIC-TROUBLE-CODE-UDS, -OBD, -J-1939).
 type DTC struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is the name of the element.
 	Kind string
-	// Value is the number of the code (UDS-DTC-VALUE, or the value of the
-	// other kinds); HasValue says whether the file gives one.
-	Value    uint32
-	HasValue bool
-	// Severity is SEVERITY, "" if the file gives none.
-	Severity string
+	// Severity is the SEVERITY, "" if the file gives none.
+	Severity Severity
+}
 
-	db *Database
+// DiagEvent is a DIAGNOSTIC-EVENT: what the software reports to set a
+// trouble code.
+type DiagEvent struct {
+	View
 }
 
 // DID is a DIAGNOSTIC-DATA-IDENTIFIER: data that a tester reads or
 // writes under a number.
 type DID struct {
-	Element   *Element
-	ShortName string
-	// ID is the number (ID); HasID says whether the file gives one.
-	ID    int
-	HasID bool
-
-	db *Database
+	View
 }
 
 // DIDElement is one piece of the data of a data identifier.
 type DIDElement struct {
-	Element   *Element
-	ShortName string
+	View
 	// BitOffset is the bit of the data at which the piece starts.
 	BitOffset int
 	// BitLength is the number of bits of one value: the size of its base
@@ -53,30 +56,31 @@ type DIDElement struct {
 
 // Routine is a DIAGNOSTIC-ROUTINE.
 type Routine struct {
-	Element   *Element
-	ShortName string
-	ID        int
-	HasID     bool
+	View
 	// Start, Stop and Result say which of the three sub-functions the
 	// routine has.
 	Start, Stop, Result bool
 }
 
+// ID returns the number of the routine (ID); ok is false if the file
+// gives none.
+func (r *Routine) ID() (int, bool) { return integer(r.Element.Child("ID")) }
+
 // DiagSession is a DIAGNOSTIC-SESSION.
 type DiagSession struct {
-	Element   *Element
-	ShortName string
-	ID        int
-	HasID     bool
-	// P2 and P2Star are the times in seconds within which the control
-	// unit answers (P-2-SERVER-MAX, P-2-STAR-SERVER-MAX), 0 if not given.
-	P2, P2Star float64
+	View
+	// P2 and P2Star are the times within which the control unit answers
+	// (P-2-SERVER-MAX, P-2-STAR-SERVER-MAX), 0 if not given.
+	P2, P2Star time.Duration
 }
+
+// ID returns the number of the session (ID); ok is false if the file
+// gives none.
+func (s *DiagSession) ID() (int, bool) { return integer(s.Element.Child("ID")) }
 
 // SecurityLevel is a DIAGNOSTIC-SECURITY-LEVEL.
 type SecurityLevel struct {
-	Element   *Element
-	ShortName string
+	View
 	// SeedSize and KeySize are numbers of bytes, 0 if not given.
 	SeedSize, KeySize int
 }
@@ -84,16 +88,19 @@ type SecurityLevel struct {
 // DiagService is a service of the diagnostic extract: one use of a
 // service of UDS, for example reading one data identifier.
 type DiagService struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is the name of the element without DIAGNOSTIC-, for example
 	// READ-DATA-BY-IDENTIFIER or ROUTINE-CONTROL.
 	Kind string
 	// SID is the service identifier of UDS for the kind, 0 if the kind
 	// has none that is fixed.
 	SID int
+}
 
-	db *Database
+// AccessPermission is a DIAGNOSTIC-ACCESS-PERMISSION: in which sessions
+// and at which security levels the services that name it are allowed.
+type AccessPermission struct {
+	View
 }
 
 // serviceIDs are the service identifiers by the kind of element: those
@@ -119,33 +126,35 @@ func (db *Database) DTCs() []*DTC {
 			continue
 		}
 		for _, e := range db.byKind[kind] {
-			d := &DTC{Element: e, ShortName: e.ShortName(), Kind: kind, Severity: e.Value("SEVERITY"), db: db}
-			for _, name := range []string{"UDS-DTC-VALUE", "OBD-DTC-VALUE", "J-1939-DTC-VALUE"} {
-				if n, ok := parseInt(e.Value(name)); ok && n >= 0 && n <= math.MaxUint32 && !d.HasValue {
-					d.Value, d.HasValue = uint32(n), true
-				}
-			}
-			out = append(out, d)
+			out = append(out, &DTC{View: db.view(e), Kind: kind, Severity: Severity(e.Value("SEVERITY"))})
 		}
 	}
 	return out
 }
 
-// Path returns the path of the trouble code.
-func (d *DTC) Path() string { return d.db.paths[d.Element] }
+// TroubleCode returns the number of the code: UDS-DTC-VALUE, or the
+// value of the other kinds. ok is false if the file gives none.
+func (d *DTC) TroubleCode() (uint32, bool) {
+	for _, name := range []string{"UDS-DTC-VALUE", "OBD-DTC-VALUE", "J-1939-DTC-VALUE"} {
+		if n, ok := parseInt(d.Element.Value(name)); ok && n >= 0 && n <= math.MaxUint32 {
+			return uint32(n), true
+		}
+	}
+	return 0, false
+}
 
-// Events returns the SHORT-NAMEs of the diagnostic events that are
-// mapped to the trouble code: what the software reports to set it.
-func (d *DTC) Events() []string {
-	var out []string
+// Events returns the diagnostic events that are mapped to the trouble
+// code, in the order of the files: what the software reports to set it.
+// An event that is in none of the files is left out.
+func (d *DTC) Events() []*DiagEvent {
+	var out []*DiagEvent
 	for _, ref := range d.db.usersOf(d.db.paths[d.Element]) {
 		if ref.parent != nil && strings.HasPrefix(ref.parent.Name, "DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-") {
-			if event := ref.parent.Child("DIAGNOSTIC-EVENT-REF"); event != nil {
-				out = append(out, last(event))
+			if event := d.db.Target(ref.parent.Child("DIAGNOSTIC-EVENT-REF")); event != nil && event.Name == "DIAGNOSTIC-EVENT" {
+				out = append(out, &DiagEvent{View: d.db.view(event)})
 			}
 		}
 	}
-	sort.Strings(out)
 	return out
 }
 
@@ -163,13 +172,12 @@ func (db *Database) did(e *Element) *DID {
 	if e == nil || e.Name != "DIAGNOSTIC-DATA-IDENTIFIER" {
 		return nil
 	}
-	d := &DID{Element: e, ShortName: e.ShortName(), db: db}
-	d.ID, d.HasID = integer(e.Child("ID"))
-	return d
+	return &DID{View: db.view(e)}
 }
 
-// Path returns the path of the data identifier.
-func (d *DID) Path() string { return d.db.paths[d.Element] }
+// ID returns the number of the data identifier (ID); ok is false if the
+// file gives none.
+func (d *DID) ID() (int, bool) { return integer(d.Element.Child("ID")) }
 
 // DataElements returns the pieces of the data in the order of the file.
 func (d *DID) DataElements() []*DIDElement {
@@ -179,7 +187,7 @@ func (d *DID) DataElements() []*DIDElement {
 		if e == nil {
 			continue
 		}
-		el := &DIDElement{Element: e, ShortName: e.ShortName(), Props: d.db.props(e.Child("SW-DATA-DEF-PROPS"))}
+		el := &DIDElement{View: d.db.view(e), Props: d.db.props(e.Child("SW-DATA-DEF-PROPS"))}
 		el.BitOffset, _ = integer(p.Child("BIT-OFFSET"))
 		el.ArraySize, _ = integer(e.Child("MAX-NUMBER-OF-ELEMENTS"))
 		if el.Props.BaseType != nil {
@@ -220,9 +228,7 @@ func (db *Database) routine(e *Element) *Routine {
 	if e == nil || e.Name != "DIAGNOSTIC-ROUTINE" {
 		return nil
 	}
-	r := &Routine{Element: e, ShortName: e.ShortName(), Start: e.Child("START") != nil, Stop: e.Child("STOP") != nil, Result: e.Child("REQUEST-RESULT") != nil}
-	r.ID, r.HasID = integer(e.Child("ID"))
-	return r
+	return &Routine{View: db.view(e), Start: e.Child("START") != nil, Stop: e.Child("STOP") != nil, Result: e.Child("REQUEST-RESULT") != nil}
 }
 
 // DiagSessions returns the diagnostic sessions of all files.
@@ -239,10 +245,9 @@ func (db *Database) diagSession(e *Element) *DiagSession {
 	if e == nil || e.Name != "DIAGNOSTIC-SESSION" {
 		return nil
 	}
-	s := &DiagSession{Element: e, ShortName: e.ShortName()}
-	s.ID, s.HasID = integer(e.Child("ID"))
-	s.P2, _ = number(e.Child("P-2-SERVER-MAX"))
-	s.P2Star, _ = number(e.Child("P-2-STAR-SERVER-MAX"))
+	s := &DiagSession{View: db.view(e)}
+	s.P2, _ = duration(e.Child("P-2-SERVER-MAX"))
+	s.P2Star, _ = duration(e.Child("P-2-STAR-SERVER-MAX"))
 	return s
 }
 
@@ -260,7 +265,7 @@ func (db *Database) securityLevel(e *Element) *SecurityLevel {
 	if e == nil || e.Name != "DIAGNOSTIC-SECURITY-LEVEL" {
 		return nil
 	}
-	l := &SecurityLevel{Element: e, ShortName: e.ShortName()}
+	l := &SecurityLevel{View: db.view(e)}
 	l.SeedSize, _ = integer(e.Child("SEED-SIZE"))
 	l.KeySize, _ = integer(e.Child("KEY-SIZE"))
 	return l
@@ -284,7 +289,7 @@ func (db *Database) DiagServices() []*DiagService {
 				if db.namedAsClass(e) {
 					continue
 				}
-				s := &DiagService{Element: e, ShortName: e.ShortName(), Kind: strings.TrimPrefix(kind, "DIAGNOSTIC-"), db: db}
+				s := &DiagService{View: db.view(e), Kind: strings.TrimPrefix(kind, "DIAGNOSTIC-")}
 				s.SID, _ = integer(e.Child("CUSTOM-SERVICE-ID"))
 				out = append(out, s)
 			}
@@ -299,7 +304,7 @@ func (db *Database) DiagServices() []*DiagService {
 			if !known && !isServiceInstance(e) {
 				continue
 			}
-			s := &DiagService{Element: e, ShortName: e.ShortName(), Kind: short, SID: sid, db: db}
+			s := &DiagService{View: db.view(e), Kind: short, SID: sid}
 			if id, ok := integer(db.Target(e.Child("CUSTOM-SERVICE-CLASS-REF")).Child("CUSTOM-SERVICE-ID")); ok {
 				s.SID = id
 			}
@@ -331,9 +336,6 @@ func isServiceInstance(e *Element) bool {
 	return false
 }
 
-// Path returns the path of the service.
-func (s *DiagService) Path() string { return s.db.paths[s.Element] }
-
 // DID returns the data identifier the service reads, writes or
 // controls, nil if it names none.
 func (s *DiagService) DID() *DID {
@@ -358,21 +360,40 @@ func (s *DiagService) SecurityLevel() *SecurityLevel {
 	return s.db.securityLevel(s.db.Target(s.Element.Child("SECURITY-LEVEL-REF")))
 }
 
-// Access returns in which sessions and at which security levels the
-// service is allowed, by their SHORT-NAMEs: what the permission says
-// that the service names. Both are nil if it names none; an empty list
-// of one kind says that the permission does not limit that kind.
-func (s *DiagService) Access() (sessions, levels []string) {
+// Access returns the permission the service names: in which sessions
+// and at which security levels it is allowed. It is nil if the service
+// names none or one that is in none of the files.
+func (s *DiagService) Access() *AccessPermission {
 	permission := s.db.Target(s.Element.Child("ACCESS-PERMISSION-REF"))
-	if permission == nil {
-		return nil, nil
+	if permission == nil || permission.Name != "DIAGNOSTIC-ACCESS-PERMISSION" {
+		return nil
 	}
-	sessions, levels = []string{}, []string{}
-	for _, ref := range permission.Child("DIAGNOSTIC-SESSION-REFS").All("DIAGNOSTIC-SESSION-REF") {
-		sessions = append(sessions, last(ref))
+	return &AccessPermission{View: s.db.view(permission)}
+}
+
+// Sessions returns the sessions in which the services are allowed, in
+// the order of the file. None says that the permission does not limit
+// the sessions; a session that is in none of the files is left out.
+func (a *AccessPermission) Sessions() []*DiagSession {
+	var out []*DiagSession
+	for _, ref := range a.Element.Child("DIAGNOSTIC-SESSION-REFS").All("DIAGNOSTIC-SESSION-REF") {
+		if s := a.db.diagSession(a.db.Target(ref)); s != nil {
+			out = append(out, s)
+		}
 	}
-	for _, ref := range permission.Child("SECURITY-LEVEL-REFS").All("SECURITY-LEVEL-REF") {
-		levels = append(levels, last(ref))
+	return out
+}
+
+// SecurityLevels returns the security levels at which the services are
+// allowed, in the order of the file. None says that the permission does
+// not limit the levels; a level that is in none of the files is left
+// out.
+func (a *AccessPermission) SecurityLevels() []*SecurityLevel {
+	var out []*SecurityLevel
+	for _, ref := range a.Element.Child("SECURITY-LEVEL-REFS").All("SECURITY-LEVEL-REF") {
+		if l := a.db.securityLevel(a.db.Target(ref)); l != nil {
+			out = append(out, l)
+		}
 	}
-	return sessions, levels
+	return out
 }

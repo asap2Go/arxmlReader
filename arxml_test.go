@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The test data is a made-up control unit in four files (see the
@@ -22,6 +23,33 @@ func demo(t testing.TB) *Database {
 		t.Fatal(err)
 	}
 	return db
+}
+
+// texts returns the warnings as lines.
+func texts(warnings []Warning) []string {
+	out := []string{}
+	for _, w := range warnings {
+		out = append(out, w.String())
+	}
+	return out
+}
+
+// names returns the SHORT-NAMEs of views, "-" for nil.
+func names[T any](views []T) []string {
+	out := []string{}
+	for _, v := range views {
+		out = append(out, nameOf(v))
+	}
+	return out
+}
+
+// nameOf returns the SHORT-NAME of a view, "" for nil.
+func nameOf(view any) string {
+	v := reflect.ValueOf(view)
+	if v.IsNil() {
+		return ""
+	}
+	return v.Elem().FieldByName("ShortName").String()
 }
 
 // near reports whether two numbers are the same but for the last digits
@@ -43,8 +71,13 @@ func TestFilesAndPaths(t *testing.T) {
 		"Demo_Components.arxml: /Demo/Components/Engine/ghost: the TYPE-TREF names /Demo/Components/Missing, which is in none of the files",
 		"Demo_Components.arxml: /Demo/Components/EngineControl/Lost: the REQUIRED-INTERFACE-TREF names /Demo/Interfaces/Missing_I, which is in none of the files",
 		"Demo_System.arxml: /Demo/Frames/ChassisFrame/Missing_Mapping: the PDU-REF names /Demo/Pdus/Missing, which is in none of the files",
-	}; !reflect.DeepEqual(db.Warnings(), want) {
-		t.Errorf("warnings:\n%s", strings.Join(db.Warnings(), "\n"))
+	}; !reflect.DeepEqual(texts(db.Warnings()), want) {
+		t.Errorf("warnings:\n%s", strings.Join(texts(db.Warnings()), "\n"))
+	}
+	// a warning names its file and the reference it is about
+	if w := db.Warnings()[0]; w.File != "Demo_Components.arxml" || w.Element == nil || w.Element.Name != "TYPE-TREF" || db.Path(w.Element) != "/Demo/Components/Engine/ghost" ||
+		w.Message != "/Demo/Components/Engine/ghost: the TYPE-TREF names /Demo/Components/Missing, which is in none of the files" || db.SkippedWarnings() != 0 {
+		t.Errorf("the first warning: %+v", w)
 	}
 
 	speed := db.Find("/Demo/Signals/EngineSpeed")
@@ -159,8 +192,12 @@ func TestWarnings(t *testing.T) {
 		"a.arxml: /P/Twice: the UNIT-REF names Twice, and no package above it says where such a path starts (REFERENCE-BASE)",
 		"a.arxml: /P/S: the SYSTEM-SIGNAL-REF names X, and no package above it says where such a path starts (REFERENCE-BASE)",
 		"/P/Twice is the path of a UNIT and of a COMPU-METHOD",
-	}; !reflect.DeepEqual(db.Warnings(), want) {
-		t.Errorf("warnings:\n%s", strings.Join(db.Warnings(), "\n"))
+	}; !reflect.DeepEqual(texts(db.Warnings()), want) {
+		t.Errorf("warnings:\n%s", strings.Join(texts(db.Warnings()), "\n"))
+	}
+	// a path that two elements share names no file, and the element of the other kind
+	if w := db.Warnings()[2]; w.File != "" || w.Element != db.FindAll("/P/Twice")[1] || w.String() != w.Message || db.Warnings()[1].Element != db.Find("/P/S").Child("SYSTEM-SIGNAL-REF") {
+		t.Errorf("the warning of a shared path: %+v", w)
 	}
 	if ref := db.Find("/P/S").Child("SYSTEM-SIGNAL-REF"); db.Target(ref) != nil {
 		t.Error("a reference whose path starts nowhere has a target")
@@ -177,8 +214,8 @@ func TestWarnings(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		fmt.Fprintf(&many, `<X-REF DEST="X">/Nowhere/%03d</X-REF>`, i)
 	}
-	if db := snippet(t, many.String()); len(db.Warnings()) != maxWarnings {
-		t.Errorf("%d warnings", len(db.Warnings()))
+	if db := snippet(t, many.String()); len(db.Warnings()) != maxWarnings || db.SkippedWarnings() != 100 || db.Warnings()[0].Element.Text != "/Nowhere/000" {
+		t.Errorf("%d warnings, %d skipped", len(db.Warnings()), db.SkippedWarnings())
 	}
 }
 
@@ -217,6 +254,20 @@ func TestNumbers(t *testing.T) {
 	if _, ok := number(nil); ok {
 		t.Error("no element is a number")
 	}
+	// seconds as durations
+	for text, want := range map[string]time.Duration{"0.01": 10 * time.Millisecond, "5": 5 * time.Second, "-0.5": -500 * time.Millisecond, "1e-10": 0, "9223372036": 9223372036 * time.Second} {
+		if got, ok := duration(&Element{Text: text}); !ok || got != want {
+			t.Errorf("%s seconds are %v (%v), want %v", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"1e300", "-1e300", "INF", "x", "9223372036.9"} {
+		if got, ok := duration(&Element{Text: text}); ok {
+			t.Errorf("%s seconds are %v", text, got)
+		}
+	}
+	if _, ok := duration(nil); ok {
+		t.Error("no element is a duration")
+	}
 	for x, want := range map[float64]string{1: "1", -2.5: "-2.5", 1e20: "1e+20", 0.1: "0.1"} {
 		if got := formatNumber(x); got != want {
 			t.Errorf("%v is written as %s", x, got)
@@ -230,7 +281,7 @@ func TestCompuMethods(t *testing.T) {
 	var names []string
 	for _, m := range db.CompuMethods() {
 		methods[m.ShortName] = m
-		names = append(names, m.ShortName+" "+m.Category)
+		names = append(names, m.ShortName+" "+string(m.Category()))
 	}
 	if want := []string{"CM_Identical IDENTICAL", "CM_Temp LINEAR", "CM_Speed LINEAR", "CM_Voltage LINEAR", "CM_Torque LINEAR", "CM_State TEXTTABLE", "CM_Gear SCALE_LINEAR_AND_TEXTTABLE",
 		"CM_Flags BITFIELD_TEXTTABLE", "CM_Level TAB_NOINTP", "CM_Pedal SCALE_LINEAR", "CM_Square RAT_FUNC", "CM_Scaled RAT_FUNC", "CM_Switch TEXTTABLE", "CM_Percent LINEAR"}; !reflect.DeepEqual(names, want) {
@@ -315,7 +366,7 @@ func TestOddCompuMethods(t *testing.T) {
 	}
 	// no category and no scales: the value itself
 	plain := method("")
-	if p, err := plain.ToPhysical(5); err != nil || p.Value != 5 || plain.Category != "IDENTICAL" {
+	if p, err := plain.ToPhysical(5); err != nil || p.Value != 5 || plain.Category() != CompuIdentical || plain.Path() != "/P/M" {
 		t.Errorf("no category: %v, %v", p, err)
 	}
 	// a category that calculates, without anything to calculate with
@@ -376,7 +427,8 @@ func TestDataTypes(t *testing.T) {
 	db := demo(t)
 	var units []string
 	for _, u := range db.Units() {
-		units = append(units, fmt.Sprintf("%s %s %v %v %v", u.ShortName, u.DisplayName, u.Factor, u.Offset, u.HasFactor))
+		factor, hasFactor := u.Factor()
+		units = append(units, fmt.Sprintf("%s %s %v %v %v", u.ShortName, u.DisplayName, factor, u.Offset, hasFactor))
 	}
 	if want := []string{"DegreeCelsius °C 1 -273.15 true", "RevolutionsPerMinute 1/min 60 0 true", "Volt V 0 0 false", "NewtonMeter Nm 0 0 false", "Percent Percent 0 0 false"}; !reflect.DeepEqual(units, want) {
 		t.Errorf("units %q", units)
@@ -390,16 +442,28 @@ func TestDataTypes(t *testing.T) {
 		t.Errorf("base types %q", bases)
 	}
 	constrs := db.DataConstrs()
-	if len(constrs) != 2 || *constrs[0].Internal != (Limits{Lower: 0, Upper: 250, HasLower: true, HasUpper: true}) ||
-		*constrs[0].Physical != (Limits{Lower: -40, Upper: 85, HasLower: true, HasUpper: true, UpperOpen: true}) || constrs[1].Internal != nil || constrs[1].Physical.HasLower || constrs[1].Physical.HasUpper {
-		t.Errorf("limits %+v %+v", constrs[0], constrs[1])
+	ends := func(l *Limits) string {
+		lower, hasLower := l.Lower()
+		upper, hasUpper := l.Upper()
+		return fmt.Sprintf("%v %v %v %v %v %v", lower, hasLower, l.LowerOpen, upper, hasUpper, l.UpperOpen)
+	}
+	if len(constrs) != 2 || ends(constrs[0].Internal) != "0 true false 250 true false" || ends(constrs[0].Physical) != "-40 true false 85 true true" || constrs[1].Internal != nil ||
+		ends(constrs[1].Physical) != "0 false false 0 false false" {
+		t.Errorf("limits %s, %s", ends(constrs[0].Internal), ends(constrs[0].Physical))
 	}
 	for x, want := range map[float64]bool{-40: true, -40.1: false, 84.9: true, 85: false} {
 		if constrs[0].Physical.Holds(x) != want {
 			t.Errorf("%v allowed is not %v", x, want)
 		}
 	}
-	if !constrs[1].Physical.Holds(1e300) || !constrs[1].Internal.Holds(1e300) {
+	var none *Limits
+	if _, ok := none.Lower(); ok {
+		t.Error("no limits have a lower end")
+	}
+	if _, ok := none.Upper(); ok {
+		t.Error("no limits have an upper end")
+	}
+	if !constrs[1].Physical.Holds(1e300) || !constrs[1].Internal.Holds(1e300) || constrs[1].Path() != "/Demo/Constraints/"+constrs[1].ShortName {
 		t.Error("limits without ends hold nothing")
 	}
 
@@ -443,8 +507,14 @@ func TestDataTypes(t *testing.T) {
 		}
 	}
 	temperature := db.DataType("/Demo/DataTypes/Temperature")
-	if p := temperature.Props(); !p.HasInvalidValue || p.InvalidValue != 255 || p.CalibrationAccess != "READ-ONLY" || temperature.Kind != "APPLICATION-PRIMITIVE-DATA-TYPE" {
+	if p := temperature.Props(); p.CalibrationAccess != CalibrationReadOnly || temperature.Kind != "APPLICATION-PRIMITIVE-DATA-TYPE" {
 		t.Errorf("the properties of Temperature: %+v", p)
+	}
+	if invalid, ok := temperature.Props().InvalidValue(); !ok || invalid != 255 {
+		t.Errorf("the invalid value of Temperature: %v %v", invalid, ok)
+	}
+	if _, ok := db.DataType("/Demo/DataTypes/Voltage").Props().InvalidValue(); ok {
+		t.Error("Voltage has a value that says no value")
 	}
 	if db.DataType("/Demo/DataTypes/Nothing") != nil || db.DataType("/Demo/Units/Volt") != nil {
 		t.Error("what is no data type is one")
@@ -493,7 +563,7 @@ func TestCommunication(t *testing.T) {
 				if f := ft.Frame(); f != nil {
 					frame = f.ShortName
 				}
-				line += fmt.Sprintf(" [%s %s 0x%X %v %v %v %v>%v]", ft.ShortName, frame, id, hasID, ft.Extended(), ft.FD(), ft.Senders(), ft.Receivers())
+				line += fmt.Sprintf(" [%s %s 0x%X %v %v %v %v>%v]", ft.ShortName, frame, id, hasID, ft.Extended(), ft.FD(), names(ft.Senders()), names(ft.Receivers()))
 			}
 		}
 		clusters = append(clusters, line)
@@ -531,7 +601,8 @@ func TestCommunication(t *testing.T) {
 		t.Errorf("frames:\n%s", strings.Join(frames, "\n"))
 	}
 	aux := db.Frames()[1]
-	if aux.Path() != "/Demo/Frames/AuxFrame" || aux.Triggerings()[0].ShortName != "AuxFrame_Triggering" {
+	if aux.Path() != "/Demo/Frames/AuxFrame" || aux.Triggerings()[0].ShortName != "AuxFrame_Triggering" || aux.Triggerings()[0].Path() != "/Demo/Clusters/Powertrain/Channel/AuxFrame_Triggering" ||
+		aux.Triggerings()[0].Senders()[0].Path() != "/Demo/Ecus/Engine" {
 		t.Errorf("the frame %+v", aux)
 	}
 	whole := []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
@@ -551,8 +622,8 @@ func TestCommunication(t *testing.T) {
 		}
 		pdus = append(pdus, fmt.Sprintf("%s %s %d %v %d %v", p.Kind, p.ShortName, p.Length(), cycle, len(p.Signals()), in))
 	}
-	if want := []string{"DCM-I-PDU DiagRequest 8 0 0 [DiagFrame]", "I-SIGNAL-I-PDU EngineData 8 0.01 8 [EngineFrame]", "I-SIGNAL-I-PDU EngineAux 8 0.1 5 [AuxFrame]", "I-SIGNAL-I-PDU WideData 8 0 1 [AuxFrame]",
-		"I-SIGNAL-I-PDU MuxStatic 8 0 1 []", "I-SIGNAL-I-PDU MuxA 8 0 1 []", "I-SIGNAL-I-PDU MuxB 8 0 1 []", "MULTIPLEXED-I-PDU MuxData 8 0 0 [MuxFrame]", "NM-PDU NetworkManagement 8 0 0 [ChassisFrame]"}; !reflect.DeepEqual(pdus, want) {
+	if want := []string{"DCM-I-PDU DiagRequest 8 0s 0 [DiagFrame]", "I-SIGNAL-I-PDU EngineData 8 10ms 8 [EngineFrame]", "I-SIGNAL-I-PDU EngineAux 8 100ms 5 [AuxFrame]", "I-SIGNAL-I-PDU WideData 8 0s 1 [AuxFrame]",
+		"I-SIGNAL-I-PDU MuxStatic 8 0s 1 []", "I-SIGNAL-I-PDU MuxA 8 0s 1 []", "I-SIGNAL-I-PDU MuxB 8 0s 1 []", "MULTIPLEXED-I-PDU MuxData 8 0s 0 [MuxFrame]", "NM-PDU NetworkManagement 8 0s 0 [ChassisFrame]"}; !reflect.DeepEqual(pdus, want) {
 		t.Errorf("PDUs:\n%s", strings.Join(pdus, "\n"))
 	}
 	// a PDU whose parts take turns
@@ -561,11 +632,15 @@ func TestCommunication(t *testing.T) {
 	for _, p := range mux.Parts() {
 		parts = append(parts, fmt.Sprintf("%s %v %d", p.PDU.ShortName, p.Static, p.Selector))
 	}
-	start, length, order, ok := mux.Selector()
-	if want := []string{"MuxStatic true 0", "MuxA false 1", "MuxB false 2"}; !reflect.DeepEqual(parts, want) || start != 0 || length != 8 || order != LittleEndian || !ok || mux.Path() != "/Demo/Pdus/MuxData" {
-		t.Errorf("the parts of MuxData: %q, the selector at %d, %d bits, %s, %v", parts, start, length, order, ok)
+	selector, ok := mux.Selector()
+	if want := []string{"MuxStatic true 0", "MuxA false 1", "MuxB false 2"}; !reflect.DeepEqual(parts, want) || selector != (Selector{StartPosition: 0, Length: 8, ByteOrder: LittleEndian}) || !ok || mux.Path() != "/Demo/Pdus/MuxData" {
+		t.Errorf("the parts of MuxData: %q, the selector %+v, %v", parts, selector, ok)
 	}
-	if _, _, _, ok := db.PDUs()[1].Selector(); ok || len(db.PDUs()[1].Parts()) != 0 {
+	// a part is a view of its place in the multiplexed PDU
+	if part := mux.Parts()[1]; part.Element.Name != "DYNAMIC-PART-ALTERNATIVE" || part.ShortName != "" || part.Path() != "/Demo/Pdus/MuxData" {
+		t.Errorf("the part MuxA: %s %s", part.Element.Name, part.Path())
+	}
+	if _, ok := db.PDUs()[1].Selector(); ok || len(db.PDUs()[1].Parts()) != 0 {
 		t.Error("a PDU of signals has a selector")
 	}
 
@@ -709,7 +784,7 @@ func TestSignalValues(t *testing.T) {
 		"the mapping of a group":            engine.Signals()[7].Encode(buffer, 1),
 		"the mapping of a group, as a text": engine.Signals()[7].EncodeText(buffer, "x"),
 		"the mapping of a group, as bits":   engine.Signals()[7].SetRaw(buffer, 1),
-		"a signal without bits":             (&SignalMapping{Signal: &Signal{Element: &Element{}, db: db}}).SetRaw(buffer, 0),
+		"a signal without bits":             (&SignalMapping{Signal: &Signal{View: View{Element: &Element{}, db: db}}}).SetRaw(buffer, 0),
 		"a signal before the message":       (&SignalMapping{StartPosition: -1, Signal: counter.Signal}).SetRaw(buffer, 0),
 	} {
 		if err == nil {
@@ -772,7 +847,7 @@ func TestComponents(t *testing.T) {
 	db := demo(t)
 	var components []string
 	for _, c := range db.Components() {
-		line := c.Kind + " " + c.ShortName + ":"
+		line := string(c.Kind) + " " + c.ShortName + ":"
 		for _, p := range c.Ports() {
 			name := "-"
 			if p.Interface != nil {
@@ -797,15 +872,16 @@ func TestComponents(t *testing.T) {
 	// the runnables of both parts of the component
 	var runnables, events []string
 	for _, r := range control.Runnables() {
-		runnables = append(runnables, fmt.Sprintf("%s %s %v %v", r.ShortName, r.Symbol, r.MinStartInterval, r.Concurrent))
+		runnables = append(runnables, fmt.Sprintf("%s %s %v %v %s", r.ShortName, r.Symbol, r.MinStartInterval, r.Concurrent, r.Path()))
 	}
 	for _, e := range control.Events() {
-		events = append(events, fmt.Sprintf("%s %s %s %v", e.ShortName, e.Kind, e.Runnable, e.Period))
+		events = append(events, fmt.Sprintf("%s %s %s %v %s", e.ShortName, e.Kind, nameOf(e.Runnable), e.Period, e.Runnable.Path()))
 	}
-	if want := []string{"Step EngineControl_Step 0.005 false", "Init EngineControl_Init 0 true", "Shutdown EngineControl_Shutdown 0 false"}; !reflect.DeepEqual(runnables, want) {
+	if want := []string{"Step EngineControl_Step 5ms false /Demo/Components/EngineControl/Behavior/Step", "Init EngineControl_Init 0s true /Demo/Components/EngineControl/Behavior/Init",
+		"Shutdown EngineControl_Shutdown 0s false /Demo/Components/EngineControl/Behavior/Shutdown"}; !reflect.DeepEqual(runnables, want) {
 		t.Errorf("runnables %q", runnables)
 	}
-	if want := []string{"Every10ms TIMING-EVENT Step 0.01", "AtStart INIT-EVENT Init 0"}; !reflect.DeepEqual(events, want) {
+	if want := []string{"Every10ms TIMING-EVENT Step 10ms /Demo/Components/EngineControl/Behavior/Step", "AtStart INIT-EVENT Init 0s /Demo/Components/EngineControl/Behavior/Init"}; !reflect.DeepEqual(events, want) {
 		t.Errorf("events %q", events)
 	}
 	// a composition
@@ -814,12 +890,12 @@ func TestComponents(t *testing.T) {
 	for _, p := range engine.Prototypes() {
 		name := "-"
 		if p.Type != nil {
-			name = p.Type.Kind + " " + p.Type.ShortName
+			name = string(p.Type.Kind) + " " + p.Type.ShortName
 		}
 		inside = append(inside, p.ShortName+" "+name)
 	}
 	for _, k := range engine.Connectors() {
-		connectors = append(connectors, fmt.Sprintf("%s %s %s.%s>%s.%s %s", k.ShortName, k.Kind, k.ProviderComponent, k.ProviderPort, k.RequesterComponent, k.RequesterPort, k.OuterPort))
+		connectors = append(connectors, fmt.Sprintf("%s %s %s.%s>%s.%s %s", k.ShortName, k.Kind, nameOf(k.ProviderComponent), nameOf(k.ProviderPort), nameOf(k.RequesterComponent), nameOf(k.RequesterPort), nameOf(k.OuterPort)))
 	}
 	if want := []string{"control APPLICATION EngineControl", "sensor SENSOR-ACTUATOR TempSensor", "ghost -"}; !reflect.DeepEqual(inside, want) {
 		t.Errorf("the components inside: %q", inside)
@@ -831,19 +907,29 @@ func TestComponents(t *testing.T) {
 	if len(control.Prototypes()) != 0 || len(control.Connectors()) != 0 || len(engine.Runnables()) != 0 || len(engine.Events()) != 0 {
 		t.Error("a component has what only another kind has")
 	}
+	// the ends of a connector are the prototypes inside and the ports of their types
+	assembly := engine.Connectors()[0]
+	if assembly.ProviderComponent.Path() != "/Demo/Components/Engine/sensor" || assembly.ProviderComponent.Type.ShortName != "TempSensor" ||
+		assembly.ProviderPort.Path() != "/Demo/Components/TempSensor/Out" || assembly.ProviderPort.Direction != PortProvided || assembly.ProviderPort.Interface.ShortName != "Temperature_I" ||
+		assembly.RequesterPort.Direction != PortRequired || assembly.Kind != ConnectorAssembly || engine.Connectors()[1].OuterPort.Path() != "/Demo/Components/Engine/Status" {
+		t.Errorf("the ends of %s", assembly.ShortName)
+	}
 
 	var interfaces []string
 	for _, i := range db.Interfaces() {
 		line := fmt.Sprintf("%s %s %v:", i.Kind, i.ShortName, i.IsService)
+		if i.Path() != "/Demo/Interfaces/"+i.ShortName {
+			t.Errorf("the path of %s: %s", i.ShortName, i.Path())
+		}
 		for _, d := range i.DataElements() {
 			line += " " + d.ShortName + " " + d.Type.ShortName + ","
 		}
 		for _, op := range i.Operations() {
 			line += " " + op.ShortName + "("
 			for _, a := range op.Arguments {
-				line += a.Direction + " " + a.ShortName + " " + a.Type.ShortName + ","
+				line += string(a.Direction) + " " + a.ShortName + " " + a.Type.ShortName + ","
 			}
-			line += fmt.Sprintf(") %v", op.PossibleErrors)
+			line += fmt.Sprintf(") %v", names(op.PossibleErrors))
 		}
 		interfaces = append(interfaces, line)
 	}
@@ -859,14 +945,22 @@ func TestComponents(t *testing.T) {
 		t.Errorf("interfaces:\n%s", strings.Join(interfaces, "\n"))
 	}
 	memory := db.Interface("/Demo/Interfaces/Memory_I")
-	if errs := memory.Errors(); memory.Path() != "/Demo/Interfaces/Memory_I" || !reflect.DeepEqual(errs, map[string]int{"E_NOT_OK": 1, "E_BUSY": 2}) || db.Interface("/Demo/Interfaces/Temperature_I").Errors() != nil ||
-		db.Interface("/Demo/Interfaces/Nothing") != nil || db.Interface("/Demo/Components/Engine") != nil {
-		t.Errorf("the errors of Memory_I: %v", errs)
+	var errs []string
+	for _, e := range memory.Errors() {
+		code, ok := e.Code()
+		errs = append(errs, fmt.Sprintf("%s %d %v %s", e.ShortName, code, ok, e.Path()))
+	}
+	if want := []string{"E_NOT_OK 1 true /Demo/Interfaces/Memory_I/E_NOT_OK", "E_BUSY 2 true /Demo/Interfaces/Memory_I/E_BUSY"}; memory.Path() != "/Demo/Interfaces/Memory_I" || !reflect.DeepEqual(errs, want) ||
+		db.Interface("/Demo/Interfaces/Temperature_I").Errors() != nil || db.Interface("/Demo/Interfaces/Nothing") != nil || db.Interface("/Demo/Components/Engine") != nil || memory.Kind != InterfaceClientServer {
+		t.Errorf("the errors of Memory_I: %q", errs)
+	}
+	if op := memory.Operations()[0]; op.Path() != "/Demo/Interfaces/Memory_I/Read" || op.Arguments[0].Direction != ArgumentIn || op.PossibleErrors[1].Path() != "/Demo/Interfaces/Memory_I/E_BUSY" {
+		t.Errorf("the operation %s", op.ShortName)
 	}
 	// who has an interface
 	var users []string
 	for _, u := range db.Interface("/Demo/Interfaces/Temperature_I").Users() {
-		users = append(users, u.Component.ShortName+"."+u.Port.ShortName+" "+u.Port.Direction)
+		users = append(users, u.Component.ShortName+"."+u.Port.ShortName+" "+string(u.Port.Direction))
 	}
 	if want := []string{"EngineControl.Coolant R", "TempSensor.Out P", "Engine.In R", "Engine.Through P", "EngineControl.Late P"}; !reflect.DeepEqual(users, want) {
 		t.Errorf("the users of Temperature_I: %q", users)
@@ -882,15 +976,20 @@ func TestDiagnostics(t *testing.T) {
 	db := demo(t)
 	var codes []string
 	for _, d := range db.DTCs() {
-		codes = append(codes, fmt.Sprintf("%s %s 0x%06X %v %s %v", d.Kind, d.ShortName, d.Value, d.HasValue, d.Severity, d.Events()))
+		code, ok := d.TroubleCode()
+		codes = append(codes, fmt.Sprintf("%s %s 0x%06X %v %s %v", d.Kind, d.ShortName, code, ok, d.Severity, names(d.Events())))
 	}
-	if want := []string{"DIAGNOSTIC-TROUBLE-CODE-J-1939 SPN110 0x00006E true  []", "DIAGNOSTIC-TROUBLE-CODE-OBD P0562 0x000562 true  []", "DIAGNOSTIC-TROUBLE-CODE-UDS P0115 0x011500 true CHECK-AT-NEXT-HALT [CoolantSensorOpen CoolantSensorShort]",
+	if want := []string{"DIAGNOSTIC-TROUBLE-CODE-J-1939 SPN110 0x00006E true  []", "DIAGNOSTIC-TROUBLE-CODE-OBD P0562 0x000562 true  []", "DIAGNOSTIC-TROUBLE-CODE-UDS P0115 0x011500 true CHECK-AT-NEXT-HALT [CoolantSensorShort CoolantSensorOpen]",
 		"DIAGNOSTIC-TROUBLE-CODE-UDS U0100 0xC10000 true  [BusOff]", "DIAGNOSTIC-TROUBLE-CODE-UDS Unnumbered 0x000000 false  []"}; !reflect.DeepEqual(codes, want) || db.DTCs()[2].Path() != "/Demo/Diagnostics/P0115" {
 		t.Errorf("trouble codes:\n%s", strings.Join(codes, "\n"))
 	}
+	if d := db.DTCs()[2]; d.Severity != SeverityCheckAtNextHalt || d.Events()[0].Path() != "/Demo/Diagnostics/CoolantSensorShort" {
+		t.Errorf("the trouble code %s", d.ShortName)
+	}
 	var dids []string
 	for _, d := range db.DIDs() {
-		line := fmt.Sprintf("%s 0x%04X %v %d:", d.ShortName, d.ID, d.HasID, d.Length())
+		id, ok := d.ID()
+		line := fmt.Sprintf("%s 0x%04X %v %d:", d.ShortName, id, ok, d.Length())
 		for _, e := range d.DataElements() {
 			method := "-"
 			if e.Props.CompuMethod != nil {
@@ -906,15 +1005,17 @@ func TestDiagnostics(t *testing.T) {
 	}
 	var rest []string
 	for _, r := range db.Routines() {
-		rest = append(rest, fmt.Sprintf("routine %s 0x%04X %v %v %v %v", r.ShortName, r.ID, r.HasID, r.Start, r.Stop, r.Result))
+		id, ok := r.ID()
+		rest = append(rest, fmt.Sprintf("routine %s 0x%04X %v %v %v %v", r.ShortName, id, ok, r.Start, r.Stop, r.Result))
 	}
 	for _, s := range db.DiagSessions() {
-		rest = append(rest, fmt.Sprintf("session %s %d %v %v %v", s.ShortName, s.ID, s.HasID, s.P2, s.P2Star))
+		id, ok := s.ID()
+		rest = append(rest, fmt.Sprintf("session %s %d %v %v %v", s.ShortName, id, ok, s.P2, s.P2Star))
 	}
 	for _, l := range db.SecurityLevels() {
 		rest = append(rest, fmt.Sprintf("level %s %d %d", l.ShortName, l.SeedSize, l.KeySize))
 	}
-	if want := []string{"routine SelfTest 0x0203 true true false true", "routine Erase 0xFF00 true true true false", "session Default 1 true 0.05 5", "session Extended 3 true 0.05 5", "level Unlocked 4 4"}; !reflect.DeepEqual(rest, want) {
+	if want := []string{"routine SelfTest 0x0203 true true false true", "routine Erase 0xFF00 true true true false", "session Default 1 true 50ms 5s", "session Extended 3 true 50ms 5s", "level Unlocked 4 4"}; !reflect.DeepEqual(rest, want) {
 		t.Errorf("routines, sessions and levels:\n%s", strings.Join(rest, "\n"))
 	}
 	var services []string
@@ -932,8 +1033,12 @@ func TestDiagnostics(t *testing.T) {
 		if l := s.SecurityLevel(); l != nil {
 			line += " level " + l.ShortName
 		}
-		sessions, levels := s.Access()
-		services = append(services, line+fmt.Sprintf(" %v %v %v", sessions, levels, sessions == nil))
+		sessions, levels := []string{}, []string{}
+		access := s.Access()
+		if access != nil {
+			sessions, levels = names(access.Sessions()), names(access.SecurityLevels())
+		}
+		services = append(services, line+fmt.Sprintf(" %v %v %v", sessions, levels, access == nil))
 	}
 	if want := []string{
 		"CUSTOM-SERVICE-CLASS OlderCustom 0xBB [Extended] [Unlocked] false", // the class is the service, as older releases write it
@@ -947,6 +1052,10 @@ func TestDiagnostics(t *testing.T) {
 		"WRITE-DATA-BY-IDENTIFIER Write_VIN 0x2E did VIN [Extended] [Unlocked] false",
 	}; !reflect.DeepEqual(services, want) || db.DiagServices()[3].Path() != "/Demo/Diagnostics/Read_VIN" {
 		t.Errorf("services:\n%s", strings.Join(services, "\n"))
+	}
+	if access := db.DiagServices()[0].Access(); access.Path() != "/Demo/Diagnostics/Extended_Unlocked" || access.Sessions()[0].Path() != "/Demo/Diagnostics/Extended" ||
+		access.SecurityLevels()[0].Path() != "/Demo/Diagnostics/Unlocked" {
+		t.Errorf("the permission of %s", db.DiagServices()[0].ShortName)
 	}
 }
 
@@ -1021,11 +1130,68 @@ func TestElementsAndCorners(t *testing.T) {
 	if users := db.Interfaces()[0].Users(); len(users) != 0 {
 		t.Errorf("users %v", users)
 	}
-	if p := (&Signal{Element: &Element{}}).Props(); p.BaseType != nil {
+	if p := (&Signal{View: View{Element: &Element{}}}).Props(); p.BaseType != nil {
 		t.Error("a signal without a database has properties")
 	}
-	if db.firstPart(&Element{Name: "X"}).Name != "X" || owner(nil, "X") != nil {
+	if db.firstPart(&Element{Name: "X"}).Name != "X" || owner(nil, "X") != nil || db.fileName(&Element{}) != "" {
 		t.Error("the first part of an element that is in no file")
+	}
+	// a signal without a database is read as bits without a conversion
+	length := &Element{Name: "I-SIGNAL", Children: []*Element{{Name: "LENGTH", Text: "8"}}}
+	if v, err := (&SignalMapping{Signal: &Signal{View: View{Element: length}}}).Decode([]byte{5}); err != nil || v.Raw != 5 || v.Physical.Value != 5 {
+		t.Errorf("a signal without a database: %+v (%v)", v, err)
+	}
+}
+
+// Every view has the common part; views are not compared, values are.
+func TestViewsAndValues(t *testing.T) {
+	var none *View
+	if none.Path() != "" || (&Signal{}).Path() != "" || (&View{Element: &Element{Name: "X"}}).Path() != "" {
+		t.Error("a view without a database has a path")
+	}
+	for _, v := range []any{Cluster{}, Channel{}, FrameTriggering{}, Frame{}, PDUMapping{}, PDU{}, SignalMapping{}, PDUPart{}, Signal{}, ECU{}, CompuMethod{}, Unit{}, BaseType{},
+		Limits{}, DataConstr{}, DataProps{}, DataType{}, TypeElement{}, Component{}, Port{}, Interface{}, DataElement{}, Operation{}, ApplicationError{}, Runnable{}, Event{},
+		Prototype{}, Connector{}, PortUse{}, DTC{}, DiagEvent{}, DID{}, DIDElement{}, Routine{}, DiagSession{}, SecurityLevel{}, DiagService{}, AccessPermission{}, View{},
+		File{}, Element{}} {
+		if reflect.TypeOf(v).Comparable() {
+			t.Errorf("%T can be compared", v)
+		}
+	}
+	for _, v := range []any{Attr{}, Physical{}, TextEntry{}, SignalValue{}, Selector{}, Warning{}, ByteOrder(0), BusKind(""), TransferProperty(""), CompuCategory(""),
+		CalibrationAccess(""), ComponentKind(""), PortDirection(""), InterfaceKind(""), ArgumentDirection(""), ConnectorKind(""), Severity("")} {
+		if !reflect.TypeOf(v).Comparable() {
+			t.Errorf("%T cannot be compared", v)
+		}
+	}
+	if (Warning{File: "a.arxml", Message: "m"}).String() != "a.arxml: m" || (Warning{Message: "m"}).String() != "m" {
+		t.Error("warnings as text")
+	}
+	// what a view names and is in none of the files is left out or nil
+	db := snippet(t, `<AR-PACKAGE><SHORT-NAME>P</SHORT-NAME><ELEMENTS>
+		<CLIENT-SERVER-INTERFACE><SHORT-NAME>I</SHORT-NAME><OPERATIONS><CLIENT-SERVER-OPERATION><SHORT-NAME>Op</SHORT-NAME><POSSIBLE-ERROR-REFS>
+			<POSSIBLE-ERROR-REF DEST="APPLICATION-ERROR">/P/Gone</POSSIBLE-ERROR-REF></POSSIBLE-ERROR-REFS></CLIENT-SERVER-OPERATION></OPERATIONS>
+			<POSSIBLE-ERRORS><APPLICATION-ERROR><SHORT-NAME>E</SHORT-NAME></APPLICATION-ERROR></POSSIBLE-ERRORS></CLIENT-SERVER-INTERFACE>
+		<APPLICATION-SW-COMPONENT-TYPE><SHORT-NAME>C</SHORT-NAME><INTERNAL-BEHAVIORS><SWC-INTERNAL-BEHAVIOR><SHORT-NAME>B</SHORT-NAME><EVENTS>
+			<TIMING-EVENT><SHORT-NAME>T</SHORT-NAME><START-ON-EVENT-REF DEST="RUNNABLE-ENTITY">/P/I</START-ON-EVENT-REF><PERIOD>1e99</PERIOD></TIMING-EVENT></EVENTS>
+		</SWC-INTERNAL-BEHAVIOR></INTERNAL-BEHAVIORS></APPLICATION-SW-COMPONENT-TYPE>
+		<DIAGNOSTIC-READ-DATA-BY-IDENTIFIER><SHORT-NAME>S</SHORT-NAME><ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/P/I</ACCESS-PERMISSION-REF></DIAGNOSTIC-READ-DATA-BY-IDENTIFIER>
+		<UNIT><SHORT-NAME>U</SHORT-NAME></UNIT>
+		</ELEMENTS></AR-PACKAGE>`)
+	i := db.Interface("/P/I")
+	if op := i.Operations()[0]; len(op.PossibleErrors) != 0 || i.Kind != InterfaceClientServer {
+		t.Errorf("the errors of an operation: %d", len(op.PossibleErrors))
+	}
+	if _, ok := i.Errors()[0].Code(); ok {
+		t.Error("an error without a code has one")
+	}
+	if e := db.Component("/P/C").Events()[0]; e.Runnable != nil || e.Period != 0 || e.Path() != "/P/C/B/T" {
+		t.Errorf("an event that starts what is no runnable: %+v", e)
+	}
+	if s := db.DiagServices()[0]; s.Access() != nil {
+		t.Error("a service names a permission that is none")
+	}
+	if _, ok := db.Units()[0].Factor(); ok || db.Units()[0].DisplayName != "U" {
+		t.Error("a unit without a factor has one")
 	}
 }
 

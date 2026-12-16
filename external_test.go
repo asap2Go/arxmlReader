@@ -61,10 +61,13 @@ func askAll(db *Database) (signals, decoded int) {
 		}
 	}
 	for _, s := range db.Signals() {
-		s.Props()
+		s.Props().InvalidValue()
 	}
-	db.ECUs()
+	for _, e := range db.ECUs() {
+		e.Path()
+	}
 	for _, m := range db.CompuMethods() {
+		m.Category()
 		for _, x := range []float64{0, 1, -1, 255, 1e9} {
 			if p, err := m.ToPhysical(x); err == nil {
 				m.ToInternal(p.Value)
@@ -74,9 +77,14 @@ func askAll(db *Database) (signals, decoded int) {
 		m.Texts()
 		m.Unit()
 	}
-	db.Units()
+	for _, u := range db.Units() {
+		u.Factor()
+	}
 	db.BaseTypes()
-	db.DataConstrs()
+	for _, c := range db.DataConstrs() {
+		c.Internal.Lower()
+		c.Physical.Upper()
+	}
 	for _, d := range db.DataTypes() {
 		d.Path()
 		d.Props()
@@ -95,20 +103,28 @@ func askAll(db *Database) (signals, decoded int) {
 		i.Path()
 		i.DataElements()
 		i.Operations()
-		i.Errors()
+		for _, e := range i.Errors() {
+			e.Code()
+		}
 		i.Users()
 	}
 	for _, d := range db.DTCs() {
 		d.Path()
+		d.TroubleCode()
 		d.Events()
 	}
 	for _, d := range db.DIDs() {
 		d.Path()
+		d.ID()
 		d.DataElements()
 		d.Length()
 	}
-	db.Routines()
-	db.DiagSessions()
+	for _, r := range db.Routines() {
+		r.ID()
+	}
+	for _, s := range db.DiagSessions() {
+		s.ID()
+	}
 	db.SecurityLevels()
 	for _, s := range db.DiagServices() {
 		s.Path()
@@ -116,7 +132,10 @@ func askAll(db *Database) (signals, decoded int) {
 		s.Routine()
 		s.Session()
 		s.SecurityLevel()
-		s.Access()
+		if a := s.Access(); a != nil {
+			a.Sessions()
+			a.SecurityLevels()
+		}
 	}
 	return signals, decoded
 }

@@ -2,7 +2,7 @@
 [![Codacy Badge](https://app.codacy.com/project/badge/Coverage/ade7db16ea974b32af514a16a5135ec4)](https://app.codacy.com/gh/asap2Go/arxmlReader/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_coverage)
 [![Build and Test](https://github.com/asap2Go/arxmlReader/actions/workflows/test.yml/badge.svg)](https://github.com/asap2Go/arxmlReader/actions/workflows/test.yml)
 [![CodeQL](https://github.com/asap2Go/arxmlReader/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/asap2Go/arxmlReader/actions/workflows/github-code-scanning/codeql)
-[![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader)
+[![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader/v2.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader/v2)
 
 # arxmlReader
 
@@ -20,6 +20,8 @@ are kept as trees of elements, and typed views lie on top of them.
 - [Example](#example)
 - [How the data is resolved](#how-the-data-is-resolved)
 - [The views](#the-views)
+- [Versioning](#versioning)
+- [Changes from v1](#changes-from-v1)
 - [Speed](#speed)
 - [Scope](#scope)
 - [Tests](#tests)
@@ -45,7 +47,10 @@ are kept as trees of elements, and typed views lie on top of them.
 
 ## Installation
 ```
-go get github.com/asap2Go/arxmlReader
+go get github.com/asap2Go/arxmlReader/v2
+```
+```go
+import "github.com/asap2Go/arxmlReader/v2" // the package is arxmlReader
 ```
 
 ## Example
@@ -58,7 +63,11 @@ for _, cluster := range db.Clusters() {
 	for _, channel := range cluster.Channels() {
 		for _, triggering := range channel.FrameTriggerings() {
 			id, _ := triggering.Identifier()
-			fmt.Printf("%s 0x%X %s from %v\n", cluster.ShortName, id, triggering.Frame().ShortName, triggering.Senders())
+			var senders []string
+			for _, ecu := range triggering.Senders() {
+				senders = append(senders, ecu.ShortName)
+			}
+			fmt.Printf("%s 0x%X %s from %v\n", cluster.ShortName, id, triggering.Frame().ShortName, senders)
 		}
 	}
 }
@@ -83,6 +92,12 @@ for _, part := range frame.PDUs() {
 speed := db.Find("/Demo/Signals/EngineSpeed")
 system := db.Target(speed.Child("SYSTEM-SIGNAL-REF"))
 all := db.Elements("I-SIGNAL")
+
+for _, w := range db.Warnings() {
+	fmt.Println(w) // the file, the path of the element and what is wrong with it
+}
+// Demo_Components.arxml: /Demo/Components/Engine/ghost: the TYPE-TREF names /Demo/Components/Missing, which is in none of the files
+// ...
 ```
 The examples run as part of `go test` (`example_test.go`) with the files in `testdata`.
 
@@ -106,7 +121,9 @@ it resolves what connects the data:
   the first variant.
 
 `Database.Warnings` lists what is wrong with the data without keeping it from being read:
-references that lead nowhere, and paths that elements of different kinds share.
+references that lead nowhere, and paths that elements of different kinds share. A `Warning` names
+the file, the element it is about (the reference that leads nowhere) and says what is wrong;
+`String` writes it as one line. At most 200 are kept, `Database.SkippedWarnings` counts the rest.
 
 The library prints nothing and logs nothing by default. `SetLogger` takes a logger of `log/slog`:
 ```go
@@ -117,6 +134,25 @@ It gets the warnings at warn level when they are found, files that cannot be rea
 (they are the error of `ReadFiles` as well) and what was read at debug level.
 
 ## The views
+Every view embeds `View`: the element it shows (`Element`), its `ShortName` and its `Path`. Views
+are made when they are asked for and belong to the caller; what a program changes in one changes
+nothing else, and a `Database` may be used from several goroutines at once. They are handed out as
+pointers and cannot be compared with `==`; the small values (`Physical`, `SignalValue`,
+`Selector`, `TextEntry`, `Warning`, `Attr`) can.
+
+What a view reads from its element is a field. A value that a file may leave out is a method
+that returns it with `ok` (`DID.ID`, `DTC.TroubleCode`, `Unit.Factor`, `Limits.Lower`,
+`DataProps.InvalidValue`, `PDU.CycleTime`, ...). Where a view names other elements, it gives
+their views (`FrameTriggering.Senders`, `Event.Runnable`, the ends of a `Connector`,
+`DTC.Events`, `DiagService.Access`), in the order of the files. Times are `time.Duration`.
+
+The kind of an element is its name, `Element.Name`; the `Kind` of a frame, a PDU, a trouble code,
+an event, a data type and a service repeats it, with or without the part all kinds share. Values
+of a closed set are named string types with a constant for each value: `BusKind`,
+`ComponentKind`, `InterfaceKind`, `ConnectorKind`, `PortDirection`, `ArgumentDirection`,
+`CompuCategory`, `TransferProperty`, `CalibrationAccess`, `Severity`. A file may hold a value that
+has no constant; it is kept as the file writes it.
+
 - **Communication** (`comm.go`). `Clusters` → `Channels` → `FrameTriggerings` (identifier,
   extended or not, CAN FD, sending and receiving control units) → `Frame` → `PDUs` → `Signals`.
   A `SignalMapping` reads its signal from the bytes of a PDU (`Decode`: the bits, the internal
@@ -124,7 +160,7 @@ It gets the warnings at warn level when they are found, files that cannot be rea
   (`Encode`, `EncodeText`, `SetRaw`). Bit 0 of a PDU is the bit of its first byte that counts
   least; the start position of a little-endian signal is its bit that counts least, the one of
   a big-endian signal its bit that counts most. Multiplexed PDUs give their parts and their
-  selector field.
+  selector field (`Selector`).
 - **Data types and conversions** (`compu.go`, `types.go`). `CompuMethod.ToPhysical`,
   `ToInternal`, `TextToInternal`, `Texts`. Lines are solved for the way back; a curve
   (`RAT_FUNC`) has one only if the file gives both directions. `DataType.Props` says how a value
@@ -133,11 +169,44 @@ It gets the warnings at warn level when they are found, files that cannot be rea
   implementation data type it is mapped to.
 - **Software components** (`swc.go`). `Components` with `Ports` (and the `Interface` of each),
   `Runnables`, `Events`; for a composition `Prototypes` and `Connectors`. `Interface` gives data
-  elements, operations with their arguments, and `Users`: the ports that have it.
-- **Diagnostic extract** (`dext.go`). `DTCs` (with the events mapped to them), `DIDs` with their
-  data elements, `Routines`, `DiagSessions`, `SecurityLevels`, and `DiagServices`: every use of
-  a service of UDS with its service identifier, what it reads or runs, and in which sessions
-  and at which security levels it is allowed.
+  elements, operations with their arguments and the errors they may answer with
+  (`ApplicationError`), and `Users`: the ports that have it.
+- **Diagnostic extract** (`dext.go`). `DTCs` (with the events mapped to them, `DiagEvent`),
+  `DIDs` with their data elements, `Routines`, `DiagSessions`, `SecurityLevels`, and
+  `DiagServices`: every use of a service of UDS with its service identifier, what it reads or
+  runs, and in which sessions and at which security levels it is allowed (`AccessPermission`).
+
+## Versioning
+From version 2 on the module follows [semantic versioning](https://semver.org): a minor version
+adds to the API, a patch version mends it, and what a program uses keeps working until the next
+major version. A change that breaks a program comes only in a new major version, with a module
+path of its own (`github.com/asap2Go/arxmlReader/v3`), so that a program moves to it when it
+chooses.
+
+## Changes from v1
+Version 2 is the one break with version 1: the API was made uniform before it is held fixed.
+- The module path is `github.com/asap2Go/arxmlReader/v2`; the package is still `arxmlReader`.
+- `Database.Warnings` returns `[]Warning` (`File`, `Element`, `Message`; `String` is the text of
+  v1). `Database.SkippedWarnings` counts the warnings beyond the 200 that are kept.
+- Every view embeds `View` with `Element`, `ShortName` and `Path`; views are not comparable.
+- A value with a field that said whether it was given is a method with `ok`: `DID.ID`,
+  `Routine.ID`, `DiagSession.ID`, `DTC.TroubleCode` (was `Value`), `Unit.Factor`,
+  `Limits.Lower` and `Upper`, `DataProps.InvalidValue`.
+- `CompuMethod.Category` is a method: it decides the conversion, which all views of a
+  COMPU-METHOD share.
+- Views instead of SHORT-NAMEs: `FrameTriggering.Senders` and `Receivers` (`[]*ECU`),
+  `Event.Runnable`, the five ends of a `Connector`, `Operation.PossibleErrors` and
+  `Interface.Errors` (`[]*ApplicationError`), `DTC.Events` (`[]*DiagEvent`, in the order of the
+  files), `DiagService.Access` (`*AccessPermission`).
+- Named string types for closed sets of values, listed under [The views](#the-views).
+- Times are `time.Duration`: `PDU.CycleTime`, `Runnable.MinStartInterval`, `Event.Period`,
+  `DiagSession.P2` and `P2Star`.
+- `PDU.Selector` returns a `Selector`.
+- `Signal.Props` returns properties of its own; what `Decode` and `Encode` go by can no longer be
+  changed through them.
+- Added without a break: `SetLogger` may be called at any time, files are read `GOMAXPROCS` at a
+  time, `Element.Type` returns `xsi:type`, and `ByteOrder.String` no longer panics for a value
+  without a constant.
 
 ## Speed
 Files are read by a reader of their own for the plain shape nearly all XML of this kind has

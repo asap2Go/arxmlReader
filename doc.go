@@ -22,13 +22,20 @@
 //   - the diagnostic extract: trouble codes, data identifiers, routines,
 //     sessions and the services that use them (dext.go)
 //
-// Everything else is reached through the trees: Database.Elements
-// returns all elements of a kind.
+// Every view embeds View: the element it shows, its SHORT-NAME and its
+// path. Views are made when they are asked for and belong to the
+// caller. Everything else is reached through the trees:
+// Database.Elements returns all elements of a kind.
 //
 // The package depends on the standard library only. It logs nothing
 // unless SetLogger gives it a logger of log/slog; what is wrong with the
-// data without keeping it from being read is in Database.Warnings. A Database is not changed after it was read and
-// may be used from several goroutines.
+// data without keeping it from being read is in Database.Warnings. A
+// Database is not changed after it was read and may be used from several
+// goroutines.
+//
+// From version 2 on the module follows semantic versioning: a change
+// that breaks a program comes only in a new major version, under a
+// module path of its own.
 //
 //   - element.go   the tree of elements and the XML reader of the standard library
 //   - fastxml.go   the fast XML reader for the plain shape of nearly every file

@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // isTrue reads a truth value: true and 1 are true.
@@ -98,6 +99,19 @@ func integer(e *Element) (int, bool) {
 		return 0, false
 	}
 	return int(n), true
+}
+
+// duration reads the number of seconds an element holds as a duration,
+// rounded to the nanosecond; ok is false for no element, for a text that
+// is no number and for a time longer than a duration holds.
+func duration(e *Element) (time.Duration, bool) {
+	const most = 1 << 63 // the first number of nanoseconds beyond a duration
+	x, ok := number(e)
+	ns := math.Round(x * 1e9)
+	if !ok || !(ns >= -most && ns < most) { // NaN fails both
+		return 0, false
+	}
+	return time.Duration(ns), true
 }
 
 // limit is one end of an interval.

@@ -35,7 +35,8 @@ type Database struct {
 	users     map[string][]*Element
 	usersOnce sync.Once
 	fileOf    map[*Element]*File // by the root of a file
-	warnings  []string
+	warnings  []Warning
+	skipped   int // warnings beyond maxWarnings
 	// what the views made ready, by the element they made it of
 	ready sync.Map
 }
@@ -49,6 +50,29 @@ type File struct {
 	// Schema is the schema the file names for itself, for example
 	// AUTOSAR_4-2-2.xsd or AUTOSAR_00046.xsd; "" if it names none.
 	Schema string
+
+	_ [0]func() // handed out as a pointer: not compared
+}
+
+// A Warning is something in a file that the reader put right, left out or could not resolve.
+//
+// A warning about elements that may be in several files, a path that
+// elements of different kinds share, names no file. Warnings are values
+// and may be compared with ==.
+type Warning struct {
+	File    string   // the file, as File.Name
+	Element *Element // the element it is about; nil when it is about the file as a whole
+	Message string   // without the file name
+}
+
+// String returns the warning as one line: the file, a colon and the
+// message, or the message alone if the warning names no file. It is the
+// text Database.Warnings returned before version 2.
+func (w Warning) String() string {
+	if w.File == "" {
+		return w.Message
+	}
+	return w.File + ": " + w.Message
 }
 
 // Document is a file that is not on a disk: its name and its bytes.
@@ -57,7 +81,8 @@ type Document struct {
 	Data []byte
 }
 
-// maxWarnings is the number of warnings a database keeps.
+// maxWarnings is the number of warnings a database keeps. A file that
+// is far from what the views expect may give one for every reference.
 const maxWarnings = 200
 
 // ReadFile reads one ARXML file.
@@ -128,7 +153,7 @@ func ReadDocuments(docs ...Document) (*Database, error) {
 		logger().Error("ARXML files could not be read", "files", len(docs), "err", err)
 		return nil, err
 	}
-	logger().Debug("ARXML files read", "files", len(docs), "warnings", len(db.Warnings()), "duration", time.Since(start))
+	logger().Debug("ARXML files read", "files", len(docs), "warnings", len(db.warnings)+db.skipped, "duration", time.Since(start))
 	return db, nil
 }
 
@@ -229,19 +254,20 @@ func (db *Database) index(e *Element, path string) {
 	}
 }
 
-// warn notes what is wrong with the data without keeping it from being
-// read.
-func (db *Database) warn(format string, args ...any) {
+// warn notes what is wrong with an element without keeping it from
+// being read. file is "" for a warning about the files together.
+func (db *Database) warn(file string, e *Element, format string, args ...any) {
 	log := logger()
 	if len(db.warnings) < maxWarnings {
-		text := fmt.Sprintf(format, args...)
-		db.warnings = append(db.warnings, text)
-		log.Warn(text)
+		w := Warning{File: file, Element: e, Message: fmt.Sprintf(format, args...)}
+		db.warnings = append(db.warnings, w)
+		log.Warn(w.String())
 		return
 	}
+	db.skipped++
 	// beyond those that are kept the text is of use to the log only
 	if log.Enabled(context.Background(), slog.LevelWarn) {
-		log.Warn(fmt.Sprintf(format, args...))
+		log.Warn(Warning{File: file, Message: fmt.Sprintf(format, args...)}.String())
 	}
 }
 
@@ -253,7 +279,7 @@ func (db *Database) check() {
 		path, ok := db.absolute(ref)
 		switch {
 		case !ok:
-			db.warn("%s: the %s names %s, and no package above it says where such a path starts (REFERENCE-BASE)", db.where(ref), ref.Name, ref.Text)
+			db.warn(db.fileName(ref), ref, "%s: the %s names %s, and no package above it says where such a path starts (REFERENCE-BASE)", db.Path(ref), ref.Name, ref.Text)
 		case db.first[path] == nil && dead[path] == nil:
 			dead[path] = ref
 		}
@@ -273,7 +299,7 @@ func (db *Database) check() {
 	for _, path := range paths {
 		for _, e := range db.more[path] {
 			if e.Name != db.first[path].Name {
-				db.warn("%s is the path of a %s and of a %s", path, db.first[path].Name, e.Name)
+				db.warn("", e, "%s is the path of a %s and of a %s", path, db.first[path].Name, e.Name)
 				break
 			}
 		}
@@ -285,7 +311,7 @@ func (db *Database) check() {
 	sort.Strings(paths)
 	for _, path := range paths {
 		ref := dead[path]
-		db.warn("%s: the %s names %s, which is in none of the files", db.where(ref), ref.Name, path)
+		db.warn(db.fileName(ref), ref, "%s: the %s names %s, which is in none of the files", db.Path(ref), ref.Name, path)
 	}
 }
 
@@ -313,24 +339,24 @@ func (db *Database) usersOf(path string) []*Element {
 	return db.users[path]
 }
 
-// where names the place of an element for a message: its file and the
-// path of the element with a SHORT-NAME it is in.
-func (db *Database) where(e *Element) string {
-	root := e
-	for root.parent != nil {
-		root = root.parent
+// fileName returns the name of the file an element is in, "" for an
+// element that is in none.
+func (db *Database) fileName(e *Element) string {
+	if f := db.FileOf(e); f != nil {
+		return f.Name
 	}
-	name := ""
-	if f := db.fileOf[root]; f != nil {
-		name = f.Name + ": "
-	}
-	return name + db.Path(e)
+	return ""
 }
 
 // Warnings returns what is wrong with the data without keeping it from
 // being read: references that lead nowhere, and paths that elements of
-// different kinds share. At most 200 are kept.
-func (db *Database) Warnings() []string { return append([]string(nil), db.warnings...) }
+// different kinds share. At most 200 are kept; SkippedWarnings says how
+// many more there were.
+func (db *Database) Warnings() []Warning { return append([]Warning(nil), db.warnings...) }
+
+// SkippedWarnings returns the number of warnings beyond the 200 that
+// Warnings returns. They were logged all the same (SetLogger).
+func (db *Database) SkippedWarnings() int { return db.skipped }
 
 // Find returns the element with a path of SHORT-NAMEs like
 // /Signals/EngineSpeed, nil if there is none. If the element is split
@@ -358,6 +384,40 @@ func (db *Database) Path(e *Element) string {
 	}
 	return ""
 }
+
+// View is what all views have in common: the element a view shows, its
+// SHORT-NAME and with them its path. Every view embeds it.
+//
+// Views are made when they are asked for and belong to the caller: what
+// a program changes in the fields of one changes nothing else, so that a
+// Database can be shared between goroutines. (The elements are the trees
+// of the files, which all views share.) Views are handed out as pointers
+// and cannot be compared with ==: two views of one element are two
+// values with the same Element.
+type View struct {
+	_ [0]func() // no ==, see above
+
+	// Element is the element the view shows.
+	Element *Element
+	// ShortName is the SHORT-NAME of the element, "" if it has none.
+	ShortName string
+
+	db *Database
+}
+
+// Path returns the path of the element of the view (Database.Path). It
+// is "" for a view that was not read from a database and for a nil
+// *View. Go reaches the View inside a view through its pointer, so a nil
+// *Signal, for example, still panics.
+func (v *View) Path() string {
+	if v == nil || v.db == nil {
+		return ""
+	}
+	return v.db.Path(v.Element)
+}
+
+// view makes the part every view has of an element.
+func (db *Database) view(e *Element) View { return View{Element: e, ShortName: e.ShortName(), db: db} }
 
 // FileOf returns the file an element is in.
 func (db *Database) FileOf(e *Element) *File {

@@ -15,22 +15,23 @@ func formatNumber(x float64) string {
 
 // Unit is a UNIT.
 type Unit struct {
-	Element   *Element
-	ShortName string
+	View
 	// DisplayName is the unit as it is shown to people; the SHORT-NAME if
 	// the file gives no DISPLAY-NAME.
 	DisplayName string
-	// Factor and Offset lead from the unit of the SI system to this one:
-	// value in this unit = value in SI * Factor + Offset. HasFactor says
-	// whether the file gives them.
-	Factor, Offset float64
-	HasFactor      bool
+	// Offset leads, with Factor, from the unit of the SI system to this
+	// one: value in this unit = value in SI * factor + Offset. It is 0 if
+	// the file gives none.
+	Offset float64
 }
+
+// Factor returns the factor that leads from the unit of the SI system to
+// this one (FACTOR-SI-TO-UNIT); ok is false if the file gives none.
+func (u *Unit) Factor() (float64, bool) { return number(u.Element.Child("FACTOR-SI-TO-UNIT")) }
 
 // BaseType is a SW-BASE-TYPE: how a value lies in memory or on a bus.
 type BaseType struct {
-	Element   *Element
-	ShortName string
+	View
 	// Size is the number of bits (BASE-TYPE-SIZE), 0 if the file gives
 	// none.
 	Size int
@@ -50,36 +51,70 @@ func (b *BaseType) Signed() bool {
 // Float reports whether the values are floats.
 func (b *BaseType) Float() bool { return b.Encoding == "IEEE754" }
 
-// Limits are the two ends of a range. An end that is not given has
-// HasLower or HasUpper false; an end that is open is outside the range.
+// Limits are the two ends of a range. An end that is open is outside the
+// range.
 type Limits struct {
-	Lower, Upper         float64
-	HasLower, HasUpper   bool
+	_ [0]func() // handed out as a pointer: not compared
+
 	LowerOpen, UpperOpen bool
+
+	lower, upper       float64
+	hasLower, hasUpper bool
 }
 
-// Holds reports whether a value is in the range.
+// Lower returns the lower end of the range; ok is false for a range
+// without one, and for nil.
+func (l *Limits) Lower() (float64, bool) {
+	if l == nil {
+		return 0, false
+	}
+	return l.lower, l.hasLower
+}
+
+// Upper returns the upper end of the range; ok is false for a range
+// without one, and for nil.
+func (l *Limits) Upper() (float64, bool) {
+	if l == nil {
+		return 0, false
+	}
+	return l.upper, l.hasUpper
+}
+
+// Holds reports whether a value is in the range. Every value is in nil.
 func (l *Limits) Holds(x float64) bool {
 	if l == nil {
 		return true
 	}
-	return between(limit{given: l.HasLower, open: l.LowerOpen, value: l.Lower}, limit{given: l.HasUpper, open: l.UpperOpen, value: l.Upper}, x)
+	return between(limit{given: l.hasLower, open: l.LowerOpen, value: l.lower}, limit{given: l.hasUpper, open: l.UpperOpen, value: l.upper}, x)
 }
 
 // DataConstr is a DATA-CONSTR: the values that are allowed.
 type DataConstr struct {
-	Element   *Element
-	ShortName string
+	View
 	// Internal and Physical are the limits of the internal and of the
 	// physical value, nil where the file gives none. Of several rules
 	// they are the first of each kind.
 	Internal, Physical *Limits
 }
 
+// CalibrationAccess says what a tool for calibration may do with a value:
+// the SW-CALIBRATION-ACCESS.
+type CalibrationAccess string
+
+// The values of SW-CALIBRATION-ACCESS.
+const (
+	CalibrationNotAccessible CalibrationAccess = "NOT-ACCESSIBLE"
+	CalibrationReadOnly      CalibrationAccess = "READ-ONLY"
+	CalibrationReadWrite     CalibrationAccess = "READ-WRITE"
+)
+
 // DataProps is what a SW-DATA-DEF-PROPS says of a value: how it is
 // stored, how it is converted, its unit and its limits. What an
-// implementation data type that is named adds is filled in.
+// implementation data type that is named adds is filled in. They are
+// made for every call and belong to the caller.
 type DataProps struct {
+	_ [0]func() // handed out as a pointer: not compared
+
 	BaseType    *BaseType
 	CompuMethod *CompuMethod
 	Unit        *Unit
@@ -87,35 +122,35 @@ type DataProps struct {
 	// ImplementationType is the implementation data type the properties
 	// name (IMPLEMENTATION-DATA-TYPE-REF), nil if they name none.
 	ImplementationType *DataType
-	// InvalidValue is the internal value that says "no value".
-	InvalidValue    float64
-	HasInvalidValue bool
-	// CalibrationAccess is SW-CALIBRATION-ACCESS: READ-ONLY, READ-WRITE,
-	// NOT-ACCESSIBLE; "" if the file does not say.
-	CalibrationAccess string
+	// CalibrationAccess is the SW-CALIBRATION-ACCESS, "" if the file does
+	// not say.
+	CalibrationAccess CalibrationAccess
+
+	invalid    float64
+	hasInvalid bool
 }
+
+// InvalidValue returns the internal value that says "no value"; ok is
+// false if the properties name none.
+func (p *DataProps) InvalidValue() (float64, bool) { return p.invalid, p.hasInvalid }
 
 // DataType is a data type of the application
 // (APPLICATION-PRIMITIVE-DATA-TYPE, APPLICATION-RECORD-DATA-TYPE,
 // APPLICATION-ARRAY-DATA-TYPE) or of the implementation
 // (IMPLEMENTATION-DATA-TYPE).
 type DataType struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is the name of the element.
 	Kind string
 	// Category is the CATEGORY: VALUE, ARRAY, STRUCTURE, TYPE_REFERENCE,
 	// BOOLEAN, STRING and others.
 	Category string
-
-	db *Database
 }
 
 // TypeElement is a part of a data type: an element of a record, the
 // elements of an array.
 type TypeElement struct {
-	Element   *Element
-	ShortName string
+	View
 	// Type is the data type of the part, nil if it is described in place.
 	Type *DataType
 	// Props are the properties of the part, with those of its type.
@@ -151,11 +186,10 @@ func (db *Database) unit(e *Element) *Unit {
 	if e == nil || e.Name != "UNIT" {
 		return nil
 	}
-	u := &Unit{Element: e, ShortName: e.ShortName(), DisplayName: e.Value("DISPLAY-NAME")}
+	u := &Unit{View: db.view(e), DisplayName: e.Value("DISPLAY-NAME")}
 	if u.DisplayName == "" {
 		u.DisplayName = u.ShortName
 	}
-	u.Factor, u.HasFactor = number(e.Child("FACTOR-SI-TO-UNIT"))
 	u.Offset, _ = number(e.Child("OFFSET-SI-TO-UNIT"))
 	return u
 }
@@ -174,7 +208,7 @@ func (db *Database) baseType(e *Element) *BaseType {
 	if e == nil || e.Name != "SW-BASE-TYPE" {
 		return nil
 	}
-	b := &BaseType{Element: e, ShortName: e.ShortName(), Encoding: e.Value("BASE-TYPE-ENCODING"), NativeDeclaration: e.Value("NATIVE-DECLARATION")}
+	b := &BaseType{View: db.view(e), Encoding: e.Value("BASE-TYPE-ENCODING"), NativeDeclaration: e.Value("NATIVE-DECLARATION")}
 	b.Size, _ = integer(e.Child("BASE-TYPE-SIZE"))
 	return b
 }
@@ -193,7 +227,7 @@ func (db *Database) dataConstr(e *Element) *DataConstr {
 	if e == nil || e.Name != "DATA-CONSTR" {
 		return nil
 	}
-	c := &DataConstr{Element: e, ShortName: e.ShortName()}
+	c := &DataConstr{View: db.view(e)}
 	for _, rule := range e.Child("DATA-CONSTR-RULES").All("DATA-CONSTR-RULE") {
 		if c.Internal == nil {
 			c.Internal = limitsOf(rule.Child("INTERNAL-CONSTRS"))
@@ -211,9 +245,15 @@ func limitsOf(e *Element) *Limits {
 		return nil
 	}
 	lower, upper := readLimit(e.Child("LOWER-LIMIT")), readLimit(e.Child("UPPER-LIMIT"))
+	l := &Limits{LowerOpen: lower.open, UpperOpen: upper.open}
 	// an end at infinity is none
-	return &Limits{Lower: lower.value, Upper: upper.value, HasLower: lower.given && !math.IsInf(lower.value, -1), HasUpper: upper.given && !math.IsInf(upper.value, 1),
-		LowerOpen: lower.open, UpperOpen: upper.open}
+	if lower.given && !math.IsInf(lower.value, -1) {
+		l.lower, l.hasLower = lower.value, true
+	}
+	if upper.given && !math.IsInf(upper.value, 1) {
+		l.upper, l.hasUpper = upper.value, true
+	}
+	return l
 }
 
 // conditional returns the properties inside one of the elements that
@@ -251,11 +291,11 @@ func (db *Database) props(holders ...*Element) *DataProps {
 		if p.Constr == nil {
 			p.Constr = db.dataConstr(db.Target(c.Child("DATA-CONSTR-REF")))
 		}
-		if !p.HasInvalidValue {
-			p.InvalidValue, p.HasInvalidValue = number(c.Child("INVALID-VALUE").Child("NUMERICAL-VALUE-SPECIFICATION").Child("VALUE"))
+		if !p.hasInvalid {
+			p.invalid, p.hasInvalid = number(c.Child("INVALID-VALUE").Child("NUMERICAL-VALUE-SPECIFICATION").Child("VALUE"))
 		}
 		if p.CalibrationAccess == "" {
-			p.CalibrationAccess = c.Value("SW-CALIBRATION-ACCESS")
+			p.CalibrationAccess = CalibrationAccess(c.Value("SW-CALIBRATION-ACCESS"))
 		}
 		if next == nil {
 			if next = db.Target(c.Child("IMPLEMENTATION-DATA-TYPE-REF")); next != nil && p.ImplementationType == nil {
@@ -304,14 +344,11 @@ func (db *Database) dataType(e *Element) *DataType {
 	}
 	for _, kind := range dataTypeKinds {
 		if e.Name == kind {
-			return &DataType{Element: e, ShortName: e.ShortName(), Kind: e.Name, Category: e.Value("CATEGORY"), db: db}
+			return &DataType{View: db.view(e), Kind: e.Name, Category: e.Value("CATEGORY")}
 		}
 	}
 	return nil
 }
-
-// Path returns the path of the data type.
-func (t *DataType) Path() string { return t.db.paths[t.Element] }
 
 // Props returns what the data type says of its values. An application
 // data type that is mapped to an implementation data type
@@ -360,7 +397,7 @@ func (t *DataType) Elements() []*TypeElement {
 	}
 	out := make([]*TypeElement, len(list))
 	for i, e := range list {
-		el := &TypeElement{Element: e, ShortName: e.ShortName(), Type: t.db.dataType(t.db.Target(e.Child("TYPE-TREF")))}
+		el := &TypeElement{View: t.db.view(e), Type: t.db.dataType(t.db.Target(e.Child("TYPE-TREF")))}
 		if el.ArraySize, _ = integer(e.Child("MAX-NUMBER-OF-ELEMENTS")); el.ArraySize == 0 {
 			el.ArraySize, _ = integer(e.Child("ARRAY-SIZE"))
 		}

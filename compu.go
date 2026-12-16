@@ -7,18 +7,40 @@ import (
 	"strings"
 )
 
+// CompuCategory is the kind of a conversion: the CATEGORY of a
+// COMPU-METHOD.
+type CompuCategory string
+
+// The categories of a COMPU-METHOD. A file may name another one; it is
+// converted by its scales, or not at all if it has none.
+const (
+	CompuIdentical                 CompuCategory = "IDENTICAL"
+	CompuLinear                    CompuCategory = "LINEAR"
+	CompuScaleLinear               CompuCategory = "SCALE_LINEAR"
+	CompuRatFunc                   CompuCategory = "RAT_FUNC"
+	CompuScaleRatFunc              CompuCategory = "SCALE_RAT_FUNC"
+	CompuTextTable                 CompuCategory = "TEXTTABLE"
+	CompuScaleLinearAndTextTable   CompuCategory = "SCALE_LINEAR_AND_TEXTTABLE"
+	CompuScaleRationalAndTextTable CompuCategory = "SCALE_RATIONAL_AND_TEXTTABLE"
+	CompuTabNoIntp                 CompuCategory = "TAB_NOINTP"
+	CompuBitfieldTextTable         CompuCategory = "BITFIELD_TEXTTABLE"
+)
+
 // CompuMethod is a COMPU-METHOD: the conversion between the internal
 // value of a signal or a variable, which is what a bus or a memory
 // holds, and the physical value a person reads.
 type CompuMethod struct {
-	Element   *Element
-	ShortName string
-	// Category is the kind of the conversion: IDENTICAL, LINEAR,
-	// SCALE_LINEAR, RAT_FUNC, SCALE_RAT_FUNC, TEXTTABLE,
-	// SCALE_LINEAR_AND_TEXTTABLE, TAB_NOINTP or BITFIELD_TEXTTABLE.
-	Category string
+	View
 
-	db *Database
+	// the conversion, read once for every COMPU-METHOD and shared by all
+	// its views and signals: nothing of it is exported, so that no
+	// program changes it under another
+	c *conversion
+}
+
+// conversion is what a COMPU-METHOD says of its conversion.
+type conversion struct {
+	category CompuCategory
 	// the scales of COMPU-INTERNAL-TO-PHYS and of COMPU-PHYS-TO-INTERNAL;
 	// with one of them the other direction is its inverse
 	toPhys, toInternal *compuTable
@@ -52,7 +74,7 @@ type compuScale struct {
 }
 
 // Physical is a physical value: a number or, for a conversion to text,
-// a text.
+// a text. It is a value and may be compared with ==.
 type Physical struct {
 	Value  float64
 	Text   string
@@ -67,7 +89,7 @@ func (p Physical) String() string {
 }
 
 // TextEntry is one text of a conversion to text with the internal
-// values it stands for.
+// values it stands for. It is a value and may be compared with ==.
 type TextEntry struct {
 	Lower, Upper float64
 	Text         string
@@ -87,24 +109,31 @@ func (db *Database) CompuMethods() []*CompuMethod {
 	return out
 }
 
-// compuMethod makes a COMPU-METHOD ready, once for every element; nil
-// for no element.
+// compuMethod returns a view of a COMPU-METHOD, nil for no element.
 func (db *Database) compuMethod(e *Element) *CompuMethod {
 	if e == nil || e.Name != "COMPU-METHOD" {
 		return nil
 	}
-	if c, ok := db.ready.Load(e); ok {
-		return c.(*CompuMethod)
-	}
-	c := &CompuMethod{Element: e, ShortName: e.ShortName(), Category: e.Value("CATEGORY"), db: db}
-	if c.Category == "" {
-		c.Category = "IDENTICAL"
-	}
-	c.toPhys = readTable(e.Child("COMPU-INTERNAL-TO-PHYS"))
-	c.toInternal = readTable(e.Child("COMPU-PHYS-TO-INTERNAL"))
-	made, _ := db.ready.LoadOrStore(e, c)
-	return made.(*CompuMethod)
+	return &CompuMethod{View: db.view(e), c: db.conversion(e)}
 }
+
+// conversion reads the conversion of a COMPU-METHOD, once for every
+// element.
+func (db *Database) conversion(e *Element) *conversion {
+	if c, ok := db.ready.Load(e); ok {
+		return c.(*conversion)
+	}
+	c := &conversion{category: CompuCategory(e.Value("CATEGORY")), toPhys: readTable(e.Child("COMPU-INTERNAL-TO-PHYS")), toInternal: readTable(e.Child("COMPU-PHYS-TO-INTERNAL"))}
+	if c.category == "" {
+		c.category = CompuIdentical
+	}
+	made, _ := db.ready.LoadOrStore(e, c)
+	return made.(*conversion)
+}
+
+// Category returns the kind of the conversion, IDENTICAL if the file
+// gives none. It decides how values are converted.
+func (c *CompuMethod) Category() CompuCategory { return c.c.category }
 
 // readTable reads one direction; nil if the file does not give it.
 func readTable(e *Element) *compuTable {
@@ -260,41 +289,42 @@ var errNoDirection = errors.New("the COMPU-METHOD has neither COMPU-INTERNAL-TO-
 // value then. A BITFIELD_TEXTTABLE gives the texts of all its bit
 // fields, with ", " between them.
 func (c *CompuMethod) ToPhysical(internal float64) (Physical, error) {
+	k := c.c
 	switch {
-	case c.Category == "IDENTICAL" || (c.toPhys == nil && c.toInternal == nil && !c.calculates()):
+	case k.category == CompuIdentical || (k.toPhys == nil && k.toInternal == nil && !k.calculates()):
 		return Physical{Value: internal}, nil
-	case c.Category == "BITFIELD_TEXTTABLE" && c.toPhys != nil:
+	case k.category == CompuBitfieldTextTable && k.toPhys != nil:
 		if internal < 0 || internal != math.Trunc(internal) || internal >= 1<<64 {
 			return Physical{}, fmt.Errorf("%s is no number of bits", formatNumber(internal))
 		}
 		var texts []string
-		for i := range c.toPhys.scales {
-			s := &c.toPhys.scales[i]
+		for i := range k.toPhys.scales {
+			s := &k.toPhys.scales[i]
 			if field := float64(uint64(internal) & s.mask); s.masked && s.isText && s.holds(field) {
 				texts = append(texts, s.text)
 			}
 		}
 		return Physical{Value: internal, Text: strings.Join(texts, ", "), IsText: true}, nil
-	case c.toPhys != nil:
-		return c.toPhys.apply(internal)
-	case c.toInternal != nil:
+	case k.toPhys != nil:
+		return k.toPhys.apply(internal)
+	case k.toInternal != nil:
 		// the file gives the other direction: a text is found by its
 		// number, a line is solved
-		for i := range c.toInternal.scales {
-			if s := &c.toInternal.scales[i]; s.isConstant && s.constant == internal && s.lower.given && s.lower.text != "" && math.IsNaN(s.lower.value) {
+		for i := range k.toInternal.scales {
+			if s := &k.toInternal.scales[i]; s.isConstant && s.constant == internal && s.lower.given && s.lower.text != "" && math.IsNaN(s.lower.value) {
 				return Physical{Value: internal, Text: s.lower.text, IsText: true}, nil
 			}
 		}
-		y, err := c.toInternal.invert(internal)
+		y, err := k.toInternal.invert(internal)
 		return Physical{Value: y}, err
 	}
 	return Physical{}, errNoDirection
 }
 
 // calculates reports whether the category is one that needs scales.
-func (c *CompuMethod) calculates() bool {
-	switch c.Category {
-	case "LINEAR", "SCALE_LINEAR", "RAT_FUNC", "SCALE_RAT_FUNC", "TEXTTABLE", "SCALE_LINEAR_AND_TEXTTABLE", "SCALE_RATIONAL_AND_TEXTTABLE", "TAB_NOINTP", "BITFIELD_TEXTTABLE":
+func (c *conversion) calculates() bool {
+	switch c.category {
+	case CompuLinear, CompuScaleLinear, CompuRatFunc, CompuScaleRatFunc, CompuTextTable, CompuScaleLinearAndTextTable, CompuScaleRationalAndTextTable, CompuTabNoIntp, CompuBitfieldTextTable:
 		return true
 	}
 	return false
@@ -305,17 +335,18 @@ func (c *CompuMethod) calculates() bool {
 // lines are solved; a curve (RAT_FUNC) has a way back if the file
 // gives both directions.
 func (c *CompuMethod) ToInternal(physical float64) (float64, error) {
+	k := c.c
 	switch {
-	case c.Category == "IDENTICAL" || (c.toPhys == nil && c.toInternal == nil && !c.calculates()):
+	case k.category == CompuIdentical || (k.toPhys == nil && k.toInternal == nil && !k.calculates()):
 		return physical, nil
-	case c.toInternal != nil:
-		p, err := c.toInternal.apply(physical)
+	case k.toInternal != nil:
+		p, err := k.toInternal.apply(physical)
 		if err == nil && p.IsText {
 			err = fmt.Errorf("the way back of %s is a text", formatNumber(physical))
 		}
 		return p.Value, err
-	case c.toPhys != nil:
-		return c.toPhys.invert(physical)
+	case k.toPhys != nil:
+		return k.toPhys.invert(physical)
 	}
 	return 0, errNoDirection
 }
@@ -324,9 +355,9 @@ func (c *CompuMethod) ToInternal(physical float64) (float64, error) {
 // text stands for: the one the file names for the way back
 // (COMPU-INVERSE-VALUE), else the lower limit of the range of the text.
 func (c *CompuMethod) TextToInternal(text string) (float64, error) {
-	if c.toPhys != nil {
-		for i := range c.toPhys.scales {
-			s := &c.toPhys.scales[i]
+	if k := c.c.toPhys; k != nil {
+		for i := range k.scales {
+			s := &k.scales[i]
 			switch {
 			case !s.isText || s.text != text || s.masked:
 			case s.hasInverse:
@@ -336,9 +367,9 @@ func (c *CompuMethod) TextToInternal(text string) (float64, error) {
 			}
 		}
 	}
-	if c.toInternal != nil {
-		for i := range c.toInternal.scales {
-			if s := &c.toInternal.scales[i]; s.isConstant && s.lower.text == text {
+	if k := c.c.toInternal; k != nil {
+		for i := range k.scales {
+			if s := &k.scales[i]; s.isConstant && s.lower.text == text {
 				return s.constant, nil
 			}
 		}
@@ -350,9 +381,9 @@ func (c *CompuMethod) TextToInternal(text string) (float64, error) {
 // file, with the internal values each stands for.
 func (c *CompuMethod) Texts() []TextEntry {
 	var out []TextEntry
-	if c.toPhys != nil {
-		for i := range c.toPhys.scales {
-			if s := &c.toPhys.scales[i]; s.isText {
+	if k := c.c.toPhys; k != nil {
+		for i := range k.scales {
+			if s := &k.scales[i]; s.isText {
 				entry := TextEntry{Lower: s.lower.value, Upper: s.upper.value, Text: s.text, Mask: s.mask}
 				if !s.upper.given {
 					entry.Upper = entry.Lower

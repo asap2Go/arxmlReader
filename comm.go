@@ -6,47 +6,50 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
+)
+
+// BusKind is the kind of bus of a cluster: the name of its element
+// without -CLUSTER.
+type BusKind string
+
+// The kinds of bus of the classic platform. A cluster of another kind
+// has the name of its element without -CLUSTER all the same.
+const (
+	BusCAN      BusKind = "CAN"
+	BusLIN      BusKind = "LIN"
+	BusFlexRay  BusKind = "FLEXRAY"
+	BusEthernet BusKind = "ETHERNET"
+	BusJ1939    BusKind = "J-1939"
+	BusTTCAN    BusKind = "TTCAN"
 )
 
 // Cluster is a communication cluster: a bus with everything that is
 // sent on it.
 type Cluster struct {
-	Element   *Element
-	ShortName string
-	// Kind is the kind of bus: CAN, LIN, FLEXRAY, ETHERNET, J-1939,
-	// TTCAN: the name of the element without -CLUSTER.
-	Kind string
-
-	db *Database
+	View
+	// Kind is the kind of bus: the name of the element without -CLUSTER.
+	Kind BusKind
 }
 
 // Channel is a physical channel of a cluster.
 type Channel struct {
-	Element   *Element
-	ShortName string
-
-	db *Database
+	View
 }
 
 // FrameTriggering says how a frame is sent on a channel: under which
 // identifier, by whom, to whom.
 type FrameTriggering struct {
-	Element   *Element
-	ShortName string
-
-	db *Database
+	View
 }
 
 // Frame is a frame: the bytes that travel in one piece, and the PDUs
 // in them.
 type Frame struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is the name of the element: CAN-FRAME,
 	// LIN-UNCONDITIONAL-FRAME, FLEXRAY-FRAME, ETHERNET-FRAME and others.
 	Kind string
-
-	db *Database
 }
 
 // ByteOrder is the order in which the bytes of a value lie.
@@ -90,8 +93,7 @@ func byteOrder(text string) ByteOrder {
 
 // PDUMapping says where a PDU lies in a frame.
 type PDUMapping struct {
-	Element   *Element
-	ShortName string
+	View
 	// StartPosition is the bit of the frame at which the PDU starts; bit 0
 	// is the bit of the first byte that counts least.
 	StartPosition int
@@ -103,20 +105,29 @@ type PDUMapping struct {
 // PDU is a protocol data unit: a group of signals that is sent
 // together, or data of another kind.
 type PDU struct {
-	Element   *Element
-	ShortName string
+	View
 	// Kind is the name of the element: I-SIGNAL-I-PDU for signals,
 	// MULTIPLEXED-I-PDU, CONTAINER-I-PDU, SECURED-I-PDU, N-PDU, NM-PDU,
 	// DCM-I-PDU, GENERAL-PURPOSE-PDU and others.
 	Kind string
-
-	db *Database
 }
+
+// TransferProperty says what a new value of a signal does to the
+// sending of its PDU: the TRANSFER-PROPERTY of the mapping.
+type TransferProperty string
+
+// The values of TRANSFER-PROPERTY.
+const (
+	TransferPending                            TransferProperty = "PENDING"
+	TransferTriggered                          TransferProperty = "TRIGGERED"
+	TransferTriggeredOnChange                  TransferProperty = "TRIGGERED-ON-CHANGE"
+	TransferTriggeredOnChangeWithoutRepetition TransferProperty = "TRIGGERED-ON-CHANGE-WITHOUT-REPETITION"
+	TransferTriggeredWithoutRepetition         TransferProperty = "TRIGGERED-WITHOUT-REPETITION"
+)
 
 // SignalMapping says where a signal lies in a PDU.
 type SignalMapping struct {
-	Element   *Element
-	ShortName string
+	View
 	// StartPosition is the bit of the PDU at which the signal starts. Bit
 	// 0 is the bit of the first byte that counts least, bit 8 the one of
 	// the second byte. For a little-endian signal it is the bit of the
@@ -129,9 +140,9 @@ type SignalMapping struct {
 	Signal *Signal
 	// Group is the I-SIGNAL-GROUP of a mapping that is one of a group.
 	Group *Element
-	// TransferProperty is TRANSFER-PROPERTY: TRIGGERED, PENDING,
-	// TRIGGERED-ON-CHANGE and others.
-	TransferProperty string
+	// TransferProperty is the TRANSFER-PROPERTY, "" if the file gives
+	// none.
+	TransferProperty TransferProperty
 	// UpdateBit is the position of the bit that says that the signal was
 	// updated (UPDATE-INDICATION-BIT-POSITION), -1 if it has none.
 	UpdateBit int
@@ -139,18 +150,12 @@ type SignalMapping struct {
 
 // Signal is an I-SIGNAL: a value that is sent on a bus.
 type Signal struct {
-	Element   *Element
-	ShortName string
-
-	db *Database
+	View
 }
 
 // ECU is an ECU-INSTANCE: a control unit on the buses.
 type ECU struct {
-	Element   *Element
-	ShortName string
-
-	db *Database
+	View
 }
 
 // variant returns the content of an element that the files keep inside
@@ -190,13 +195,10 @@ func (db *Database) Clusters() []*Cluster {
 	list := db.kinds("-CLUSTER")
 	out := make([]*Cluster, len(list))
 	for i, e := range list {
-		out[i] = &Cluster{Element: e, ShortName: e.ShortName(), Kind: strings.TrimSuffix(e.Name, "-CLUSTER"), db: db}
+		out[i] = &Cluster{View: db.view(e), Kind: BusKind(strings.TrimSuffix(e.Name, "-CLUSTER"))}
 	}
 	return out
 }
-
-// Path returns the path of the cluster.
-func (c *Cluster) Path() string { return c.db.paths[c.Element] }
 
 // Baudrate returns the speed of the bus in bits a second (BAUDRATE); ok
 // is false if the file gives none.
@@ -212,7 +214,7 @@ func (c *Cluster) FDBaudrate() (float64, bool) {
 func (c *Cluster) Channels() []*Channel {
 	var out []*Channel
 	for _, e := range childrenOf(variant(c.Element).Child("PHYSICAL-CHANNELS")) {
-		out = append(out, &Channel{Element: e, ShortName: e.ShortName(), db: c.db})
+		out = append(out, &Channel{View: c.db.view(e)})
 	}
 	return out
 }
@@ -221,7 +223,7 @@ func (c *Cluster) Channels() []*Channel {
 func (ch *Channel) FrameTriggerings() []*FrameTriggering {
 	var out []*FrameTriggering
 	for _, e := range childrenOf(ch.Element.Child("FRAME-TRIGGERINGS")) {
-		out = append(out, &FrameTriggering{Element: e, ShortName: e.ShortName(), db: ch.db})
+		out = append(out, &FrameTriggering{View: ch.db.view(e)})
 	}
 	return out
 }
@@ -259,31 +261,34 @@ func (t *FrameTriggering) Frame() *Frame {
 	return t.db.frame(t.db.Target(t.Element.Child("FRAME-REF")))
 }
 
-// Senders returns the SHORT-NAMEs of the control units that send the
-// frame on this channel, Receivers of those that receive it: the
-// owners of the ports the triggering names, by their direction.
-func (t *FrameTriggering) Senders() []string { return t.ecus("OUT") }
+// Senders returns the control units that send the frame on this
+// channel, Receivers those that receive it: the owners of the ports the
+// triggering names, by their direction, each once and in the order of
+// the file.
+func (t *FrameTriggering) Senders() []*ECU { return t.ecus("OUT") }
 
-// Receivers returns the SHORT-NAMEs of the control units that receive
-// the frame on this channel.
-func (t *FrameTriggering) Receivers() []string { return t.ecus("IN") }
+// Receivers returns the control units that receive the frame on this
+// channel.
+func (t *FrameTriggering) Receivers() []*ECU { return t.ecus("IN") }
 
-func (t *FrameTriggering) ecus(direction string) []string {
-	var out []string
+func (t *FrameTriggering) ecus(direction string) []*ECU {
+	var out []*ECU
 	for _, ref := range t.Element.Child("FRAME-PORT-REFS").All("FRAME-PORT-REF") {
 		port := t.db.Target(ref)
 		if port.Value("COMMUNICATION-DIRECTION") != direction {
 			continue
 		}
-		if ecu := owner(port, "ECU-INSTANCE"); ecu != nil {
-			name := ecu.ShortName()
-			known := false
-			for _, o := range out {
-				known = known || o == name
-			}
-			if !known {
-				out = append(out, name)
-			}
+		// a control unit that is split over files is one, by its path
+		ecu := t.db.ecu(t.db.firstPart(owner(port, "ECU-INSTANCE")))
+		if ecu == nil {
+			continue
+		}
+		known := false
+		for _, o := range out {
+			known = known || o.Path() == ecu.Path()
+		}
+		if !known {
+			out = append(out, ecu)
 		}
 	}
 	return out
@@ -303,11 +308,8 @@ func (db *Database) frame(e *Element) *Frame {
 	if e == nil || !strings.HasSuffix(e.Name, "-FRAME") {
 		return nil
 	}
-	return &Frame{Element: e, ShortName: e.ShortName(), Kind: e.Name, db: db}
+	return &Frame{View: db.view(e), Kind: e.Name}
 }
-
-// Path returns the path of the frame.
-func (f *Frame) Path() string { return f.db.paths[f.Element] }
 
 // Length returns the number of bytes of the frame (FRAME-LENGTH), 0 if
 // the file gives none.
@@ -321,7 +323,7 @@ func (f *Frame) PDUs() []*PDUMapping {
 	list := f.Element.Child("PDU-TO-FRAME-MAPPINGS").All("PDU-TO-FRAME-MAPPING")
 	out := make([]*PDUMapping, len(list))
 	for i, e := range list {
-		m := &PDUMapping{Element: e, ShortName: e.ShortName(), ByteOrder: byteOrder(e.Value("PACKING-BYTE-ORDER")), PDU: f.db.pdu(f.db.Target(e.Child("PDU-REF")))}
+		m := &PDUMapping{View: f.db.view(e), ByteOrder: byteOrder(e.Value("PACKING-BYTE-ORDER")), PDU: f.db.pdu(f.db.Target(e.Child("PDU-REF")))}
 		m.StartPosition, _ = integer(e.Child("START-POSITION"))
 		out[i] = m
 	}
@@ -334,7 +336,7 @@ func (f *Frame) Triggerings() []*FrameTriggering {
 	var out []*FrameTriggering
 	for _, ref := range f.db.usersOf(f.db.paths[f.Element]) {
 		if ref.Name == "FRAME-REF" && ref.parent != nil && strings.HasSuffix(ref.parent.Name, "-FRAME-TRIGGERING") {
-			out = append(out, &FrameTriggering{Element: ref.parent, ShortName: ref.parent.ShortName(), db: f.db})
+			out = append(out, &FrameTriggering{View: f.db.view(ref.parent)})
 		}
 	}
 	return out
@@ -374,11 +376,8 @@ func (db *Database) pdu(e *Element) *PDU {
 	if e == nil || !strings.HasSuffix(e.Name, "-PDU") {
 		return nil
 	}
-	return &PDU{Element: e, ShortName: e.ShortName(), Kind: e.Name, db: db}
+	return &PDU{View: db.view(e), Kind: e.Name}
 }
-
-// Path returns the path of the PDU.
-func (p *PDU) Path() string { return p.db.paths[p.Element] }
 
 // Length returns the number of bytes of the PDU (LENGTH), 0 if the
 // file gives none.
@@ -387,12 +386,12 @@ func (p *PDU) Length() int {
 	return n
 }
 
-// CycleTime returns the time in seconds between two sendings of a PDU
-// that is sent in a cycle; ok is false for a PDU that is not.
-func (p *PDU) CycleTime() (seconds float64, ok bool) {
+// CycleTime returns the time between two sendings of a PDU that is sent
+// in a cycle; ok is false for a PDU that is not.
+func (p *PDU) CycleTime() (time.Duration, bool) {
 	timing := variant(p.Element.Child("I-PDU-TIMING-SPECIFICATIONS").Child("I-PDU-TIMING"))
 	cyclic := timing.Child("TRANSMISSION-MODE-DECLARATION").Child("TRANSMISSION-MODE-TRUE-TIMING").Child("CYCLIC-TIMING")
-	return number(cyclic.Child("TIME-PERIOD").Child("VALUE"))
+	return duration(cyclic.Child("TIME-PERIOD").Child("VALUE"))
 }
 
 // Signals returns the signals of the PDU with their places, in the
@@ -401,7 +400,7 @@ func (p *PDU) Signals() []*SignalMapping {
 	list := p.Element.Child("I-SIGNAL-TO-PDU-MAPPINGS").All("I-SIGNAL-TO-I-PDU-MAPPING")
 	out := make([]*SignalMapping, len(list))
 	for i, e := range list {
-		m := &SignalMapping{Element: e, ShortName: e.ShortName(), ByteOrder: byteOrder(e.Value("PACKING-BYTE-ORDER")), TransferProperty: e.Value("TRANSFER-PROPERTY"), UpdateBit: -1,
+		m := &SignalMapping{View: p.db.view(e), ByteOrder: byteOrder(e.Value("PACKING-BYTE-ORDER")), TransferProperty: TransferProperty(e.Value("TRANSFER-PROPERTY")), UpdateBit: -1,
 			Signal: p.db.signal(p.db.Target(e.Child("I-SIGNAL-REF"))), Group: p.db.Target(e.Child("I-SIGNAL-GROUP-REF"))}
 		m.StartPosition, _ = integer(e.Child("START-POSITION"))
 		if bit, ok := integer(e.Child("UPDATE-INDICATION-BIT-POSITION")); ok {
@@ -447,8 +446,10 @@ func (db *Database) frameKinds() []string {
 	return out
 }
 
-// PDUPart is one of the PDUs a multiplexed PDU is put together of.
+// PDUPart is one of the PDUs a multiplexed PDU is put together of. Its
+// element is the STATIC-PART or the DYNAMIC-PART-ALTERNATIVE.
 type PDUPart struct {
+	View
 	// PDU is the part, nil if it is in none of the files.
 	PDU *PDU
 	// Static is true for the part that is always there. The other parts
@@ -463,11 +464,11 @@ type PDUPart struct {
 func (p *PDU) Parts() []*PDUPart {
 	var out []*PDUPart
 	for _, s := range p.Element.Child("STATIC-PARTS").All("STATIC-PART") {
-		out = append(out, &PDUPart{PDU: p.db.pdu(p.db.Target(s.Child("I-PDU-REF"))), Static: true})
+		out = append(out, &PDUPart{View: p.db.view(s), PDU: p.db.pdu(p.db.Target(s.Child("I-PDU-REF"))), Static: true})
 	}
 	for _, d := range p.Element.Child("DYNAMIC-PARTS").All("DYNAMIC-PART") {
 		for _, a := range d.Child("DYNAMIC-PART-ALTERNATIVES").All("DYNAMIC-PART-ALTERNATIVE") {
-			part := &PDUPart{PDU: p.db.pdu(p.db.Target(a.Child("I-PDU-REF")))}
+			part := &PDUPart{View: p.db.view(a), PDU: p.db.pdu(p.db.Target(a.Child("I-PDU-REF")))}
 			part.Selector, _ = integer(a.Child("SELECTOR-FIELD-CODE"))
 			out = append(out, part)
 		}
@@ -475,13 +476,27 @@ func (p *PDU) Parts() []*PDUPart {
 	return out
 }
 
-// Selector returns the place of the selector field of a
-// MULTIPLEXED-I-PDU: the field whose value says which of the parts
-// that take turns a message holds. ok is false for other PDUs.
-func (p *PDU) Selector() (start, length int, order ByteOrder, ok bool) {
-	length, ok = integer(p.Element.Child("SELECTOR-FIELD-LENGTH"))
-	start, _ = integer(p.Element.Child("SELECTOR-FIELD-START-POSITION"))
-	return start, length, byteOrder(p.Element.Value("SELECTOR-FIELD-BYTE-ORDER")), ok
+// Selector is the place of the selector field of a multiplexed PDU:
+// the field whose value says which of the parts that take turns a
+// message holds. It is a value and may be compared with ==.
+type Selector struct {
+	// StartPosition is the bit of the PDU at which the field starts,
+	// counted as the start position of a signal.
+	StartPosition int
+	// Length is the number of bits of the field.
+	Length    int
+	ByteOrder ByteOrder
+}
+
+// Selector returns the selector field of a MULTIPLEXED-I-PDU; ok is
+// false for other PDUs.
+func (p *PDU) Selector() (Selector, bool) {
+	length, ok := integer(p.Element.Child("SELECTOR-FIELD-LENGTH"))
+	if !ok {
+		return Selector{}, false
+	}
+	start, _ := integer(p.Element.Child("SELECTOR-FIELD-START-POSITION"))
+	return Selector{StartPosition: start, Length: length, ByteOrder: byteOrder(p.Element.Value("SELECTOR-FIELD-BYTE-ORDER"))}, true
 }
 
 // Signals returns the I-SIGNALs of all files.
@@ -498,11 +513,8 @@ func (db *Database) signal(e *Element) *Signal {
 	if e == nil || e.Name != "I-SIGNAL" {
 		return nil
 	}
-	return &Signal{Element: e, ShortName: e.ShortName(), db: db}
+	return &Signal{View: db.view(e)}
 }
-
-// Path returns the path of the signal.
-func (s *Signal) Path() string { return s.db.paths[s.Element] }
 
 // Length returns the number of bits of the signal (LENGTH).
 func (s *Signal) Length() int {
@@ -516,14 +528,22 @@ func (s *Signal) SystemSignal() *Element { return s.db.Target(s.Element.Child("S
 
 // Props returns how the signal is stored and converted: what the
 // signal says of its form on the bus (NETWORK-REPRESENTATION-PROPS),
-// completed by what its system signal says (PHYSICAL-PROPS).
+// completed by what its system signal says (PHYSICAL-PROPS). They are
+// made for every call and belong to the caller.
 func (s *Signal) Props() *DataProps {
-	p := *s.props() // a copy: the one that is kept is not to be changed
-	return &p
+	if s.db == nil {
+		return &DataProps{}
+	}
+	return s.db.signalProps(s.Element)
 }
 
-// props returns the properties of the signal, made once for every
-// signal.
+func (db *Database) signalProps(e *Element) *DataProps {
+	return db.props(e.Child("NETWORK-REPRESENTATION-PROPS"), db.Target(e.Child("SYSTEM-SIGNAL-REF")).Child("PHYSICAL-PROPS"))
+}
+
+// props returns the properties Decode and Encode go by, made once for
+// every signal. They are never handed out, so that no program can
+// change them under another.
 func (s *Signal) props() *DataProps {
 	if s.db == nil {
 		return &DataProps{}
@@ -531,7 +551,7 @@ func (s *Signal) props() *DataProps {
 	if p, ok := s.db.ready.Load(s.Element); ok {
 		return p.(*DataProps)
 	}
-	p, _ := s.db.ready.LoadOrStore(s.Element, s.db.props(s.Element.Child("NETWORK-REPRESENTATION-PROPS"), s.SystemSignal().Child("PHYSICAL-PROPS")))
+	p, _ := s.db.ready.LoadOrStore(s.Element, s.db.signalProps(s.Element))
 	return p.(*DataProps)
 }
 
@@ -560,15 +580,20 @@ func (db *Database) ECUs() []*ECU {
 	list := db.byKind["ECU-INSTANCE"]
 	out := make([]*ECU, len(list))
 	for i, e := range list {
-		out[i] = &ECU{Element: e, ShortName: e.ShortName(), db: db}
+		out[i] = db.ecu(e)
 	}
 	return out
 }
 
-// Path returns the path of the control unit.
-func (e *ECU) Path() string { return e.db.paths[e.Element] }
+func (db *Database) ecu(e *Element) *ECU {
+	if e == nil || e.Name != "ECU-INSTANCE" {
+		return nil
+	}
+	return &ECU{View: db.view(e)}
+}
 
-// SignalValue is the value of a signal in a message.
+// SignalValue is the value of a signal in a message. It is a value and
+// may be compared with ==.
 type SignalValue struct {
 	// Raw are the bits of the signal as a number without a sign.
 	Raw uint64

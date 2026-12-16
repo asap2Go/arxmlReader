@@ -60,11 +60,12 @@ func FuzzRead(f *testing.F) {
 			t.Fatalf("read once and refused the second time: %v", err)
 		}
 		first, second := db.Warnings(), again.Warnings()
-		if len(first) != len(second) {
+		if len(first) != len(second) || db.SkippedWarnings() != again.SkippedWarnings() {
 			t.Fatalf("%d warnings, then %d", len(first), len(second))
 		}
 		for i := range first {
-			if first[i] != second[i] {
+			// the same text about the element at the same place
+			if first[i].String() != second[i].String() || db.Path(first[i].Element) != again.Path(second[i].Element) {
 				t.Fatalf("warning %d: %q, then %q", i, first[i], second[i])
 			}
 		}
@@ -80,7 +81,7 @@ func FuzzSignal(f *testing.F) {
 	f.Add(uint16(60), uint8(64), false, uint64(math.MaxUint64), uint8(0xAA))
 	f.Add(uint16(7), uint8(1), true, uint64(1), uint8(0x55))
 	f.Fuzz(func(t *testing.T, start uint16, length uint8, big bool, raw uint64, fill uint8) {
-		signal := &Signal{ShortName: "S", Element: &Element{Name: "I-SIGNAL", Children: []*Element{{Name: "LENGTH", Text: strconv.Itoa(int(length))}}}}
+		signal := &Signal{View: View{ShortName: "S", Element: &Element{Name: "I-SIGNAL", Children: []*Element{{Name: "LENGTH", Text: strconv.Itoa(int(length))}}}}}
 		m := &SignalMapping{StartPosition: int(start), Signal: signal}
 		if big {
 			m.ByteOrder = BigEndian
