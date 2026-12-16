@@ -8,7 +8,7 @@
 
 A Go library that reads descriptions of AUTOSAR in the ARXML format (classic platform, release 4):
 single files and sets of files that belong together. It depends on the standard library only
-and needs Go 1.21 or newer.
+and needs Go 1.27.5 or newer.
 
 It is a sibling of [odxReader](https://github.com/asap2Go/odxReader) and
 [calibrationReader](https://github.com/asap2Go/calibrationReader) and built the same way: the files
@@ -187,6 +187,7 @@ release (the job `api` of `test.yml`).
 ## Changes from v1
 Version 2 is the one break with version 1: the API was made uniform before it is held fixed.
 - The module path is `github.com/asap2Go/arxmlReader/v2`; the package is still `arxmlReader`.
+- It needs Go 1.27.5 or newer (was 1.21).
 - `Database.Warnings` returns `[]Warning` (`File`, `Element`, `Message`; `String` is the text of
   v1). `Database.SkippedWarnings` counts the warnings beyond the 200 that are kept.
 - Every view embeds `View` with `Element`, `ShortName` and `Path`; views are not comparable.
