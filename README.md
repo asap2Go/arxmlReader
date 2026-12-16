@@ -1,3 +1,5 @@
+ [![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader)
+
 # arxmlReader
 
 A Go library that reads descriptions of AUTOSAR in the ARXML format (classic platform, release 4):
