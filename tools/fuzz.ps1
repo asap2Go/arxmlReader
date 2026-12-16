@@ -17,7 +17,7 @@
 # never thinned out, and every "go test" runs each of them, so keep them
 # now and then, not always. -Keep uses -test.fuzzcachedir, a flag of the
 # test binary that Go documents as meant for the go command.
-param([string]$Duration = "1m", [switch]$Keep)
+param([string]$Duration = "10m", [switch]$Keep)
 
 Set-Location (Join-Path $PSScriptRoot "..")
 # as one string: PowerShell would cut a bare -test.fuzzcachedir=... at its period
