@@ -181,7 +181,8 @@ From version 2 on the module follows [semantic versioning](https://semver.org): 
 adds to the API, a patch version mends it, and what a program uses keeps working until the next
 major version. A change that breaks a program comes only in a new major version, with a module
 path of its own (`github.com/asap2Go/arxmlReader/v3`), so that a program moves to it when it
-chooses.
+chooses. On GitHub every commit is checked for this: `gorelease` compares its API with the last
+release (the job `api` of `test.yml`).
 
 ## Changes from v1
 Version 2 is the one break with version 1: the API was made uniform before it is held fixed.
@@ -258,9 +259,9 @@ The benchmarks are in `bench_test.go`; the numbers of another machine differ.
 - Files are read in goroutines of their own. A panic there could not be caught by the program
   that uses the library, so it is returned as the error of that file.
 - On GitHub every pushed commit is built, vetted and tested with the race detector on Linux and
-  Windows, and the licences of what the module is built from are checked (`test.yml`). For
-  `main` the coverage of the tests is measured and shown in the summary of the run
-  (`codacy-coverage.yml`), and the code is scanned by DevSkim and Codacy, next to the CodeQL scan
+  Windows, its API is compared with the last release, and the licences of what the module is
+  built from are checked (`test.yml`). For `main` the coverage of the tests is measured and
+  shown in the summary of the run (`codacy-coverage.yml`), and the code is scanned by DevSkim and Codacy, next to the CodeQL scan
   that GitHub runs by itself (its default setup; a CodeQL workflow of the repository cannot be
   used next to it). The two Codacy workflows send their results only where the repository has the
   secret `CODACY_PROJECT_TOKEN`.
