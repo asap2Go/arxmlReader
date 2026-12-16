@@ -1,14 +1,17 @@
 package arxmlReader
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Database is a set of ARXML files that belong together, for example
@@ -63,6 +66,16 @@ func ReadFile(name string) (*Database, error) { return ReadFiles(name) }
 // A name may be a folder; then all files in it and in the folders
 // below it whose names end in .arxml are read.
 func ReadFiles(names ...string) (*Database, error) {
+	docs, err := load(names)
+	if err != nil {
+		log.Error("ARXML files could not be read", "files", names, "err", err)
+		return nil, err
+	}
+	return ReadDocuments(docs...)
+}
+
+// load reads the files and the ARXML files of the folders that are named.
+func load(names []string) ([]Document, error) {
 	var docs []Document
 	for _, name := range names {
 		info, err := os.Stat(name)
@@ -91,7 +104,7 @@ func ReadFiles(names ...string) (*Database, error) {
 			docs = append(docs, Document{Name: filepath.Base(path), Data: data})
 		}
 	}
-	return ReadDocuments(docs...)
+	return docs, nil
 }
 
 // guarded runs f and turns a panic of it into an error. The files are
@@ -108,6 +121,17 @@ func guarded(f func() error) (err error) {
 
 // ReadDocuments reads ARXML files that are in memory into one database.
 func ReadDocuments(docs ...Document) (*Database, error) {
+	start := time.Now()
+	db, err := readDocuments(docs)
+	if err != nil {
+		log.Error("ARXML files could not be read", "files", len(docs), "err", err)
+		return nil, err
+	}
+	log.Debug("ARXML files read", "files", len(docs), "warnings", len(db.Warnings()), "duration", time.Since(start))
+	return db, nil
+}
+
+func readDocuments(docs []Document) (*Database, error) {
 	if len(docs) == 0 {
 		return nil, errors.New("no file given")
 	}
@@ -128,6 +152,9 @@ func ReadDocuments(docs ...Document) (*Database, error) {
 				roots[i], err = parseElements(docs[i].Data)
 				return err
 			})
+			if errs[i] == nil {
+				log.Debug("ARXML file parsed", "file", docs[i].Name, "bytes", len(docs[i].Data))
+			}
 		}(i)
 	}
 	wg.Wait()
@@ -200,7 +227,14 @@ func (db *Database) index(e *Element, path string) {
 // read.
 func (db *Database) warn(format string, args ...interface{}) {
 	if len(db.warnings) < maxWarnings {
-		db.warnings = append(db.warnings, fmt.Sprintf(format, args...))
+		text := fmt.Sprintf(format, args...)
+		db.warnings = append(db.warnings, text)
+		log.Warn(text)
+		return
+	}
+	// beyond those that are kept the text is of use to the log only
+	if log.Enabled(context.Background(), slog.LevelWarn) {
+		log.Warn(fmt.Sprintf(format, args...))
 	}
 }
 

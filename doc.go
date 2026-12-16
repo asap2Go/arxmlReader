@@ -25,9 +25,9 @@
 // Everything else is reached through the trees: Database.Elements
 // returns all elements of a kind.
 //
-// The package depends on the standard library only. It writes no log;
-// what is wrong with the data without keeping it from being read is in
-// Database.Warnings. A Database is not changed after it was read and
+// The package depends on the standard library only. It logs nothing
+// unless SetLogger gives it a logger of log/slog; what is wrong with the
+// data without keeping it from being read is in Database.Warnings. A Database is not changed after it was read and
 // may be used from several goroutines.
 //
 //   - element.go   the tree of elements and the XML reader of the standard library

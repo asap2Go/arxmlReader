@@ -1,7 +1,8 @@
 # arxmlReader
 
 A Go library that reads descriptions of AUTOSAR in the ARXML format (classic platform, release 4):
-single files and sets of files that belong together. It depends on the standard library only.
+single files and sets of files that belong together. It depends on the standard library only
+and needs Go 1.21 or newer.
 
 It is a sibling of [odxReader](https://github.com/asap2Go/odxReader) and
 [calibrationReader](https://github.com/asap2Go/calibrationReader) and built the same way: the files
@@ -99,8 +100,15 @@ it resolves what connects the data:
   the first variant.
 
 `Database.Warnings` lists what is wrong with the data without keeping it from being read:
-references that lead nowhere, and paths that elements of different kinds share. The library
-writes no log and prints nothing.
+references that lead nowhere, and paths that elements of different kinds share.
+
+The library prints nothing and logs nothing by default. `SetLogger` takes a logger of `log/slog`:
+```go
+handler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})
+arxmlReader.SetLogger(slog.New(handler)) // before files are read; nil switches it off
+```
+It gets the warnings at warn level when they are found, files that cannot be read at error level
+(they are the error of `ReadFiles` as well) and what was read at debug level.
 
 ## The views
 - **Communication** (`comm.go`). `Clusters` → `Channels` → `FrameTriggerings` (identifier,
