@@ -1,4 +1,4 @@
- [![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader)
+[![CodeQL](https://github.com/asap2Go/arxmlReader/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/asap2Go/arxmlReader/actions/workflows/github-code-scanning/codeql) [![Go Reference](https://pkg.go.dev/badge/github.com/asap2Go/arxmlReader.svg)](https://pkg.go.dev/github.com/asap2Go/arxmlReader)
 
 # arxmlReader
 
