@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -964,5 +965,104 @@ func TestAtOnce(t *testing.T) {
 	}
 	for i := 0; i < 8; i++ {
 		<-done
+	}
+}
+
+// The tree of elements by itself, and the corners of the views that
+// the test files do not reach.
+func TestElementsAndCorners(t *testing.T) {
+	db := snippet(t, `<AR-PACKAGE><SHORT-NAME>P</SHORT-NAME><DESC><L-2 L="EN">first <B>bold</B> last</L-2></DESC><ELEMENTS>
+		<I-SIGNAL-I-PDU><SHORT-NAME>Pdu</SHORT-NAME><I-SIGNAL-TO-PDU-MAPPINGS><I-SIGNAL-TO-I-PDU-MAPPING><SHORT-NAME>M</SHORT-NAME><PACKING-BYTE-ORDER>OPAQUE</PACKING-BYTE-ORDER></I-SIGNAL-TO-I-PDU-MAPPING></I-SIGNAL-TO-PDU-MAPPINGS></I-SIGNAL-I-PDU>
+		<CAN-CLUSTER><SHORT-NAME>C</SHORT-NAME><PHYSICAL-CHANNELS><CAN-PHYSICAL-CHANNEL><SHORT-NAME>Ch</SHORT-NAME><FRAME-TRIGGERINGS>
+			<CAN-FRAME-TRIGGERING><SHORT-NAME>Negative</SHORT-NAME><IDENTIFIER>-1</IDENTIFIER></CAN-FRAME-TRIGGERING><CAN-FRAME-TRIGGERING><SHORT-NAME>Text</SHORT-NAME><IDENTIFIER>x</IDENTIFIER></CAN-FRAME-TRIGGERING>
+			<CAN-FRAME-TRIGGERING><SHORT-NAME>Large</SHORT-NAME><IDENTIFIER>0x1FFFFFFFF</IDENTIFIER><FRAME-PORT-REFS><FRAME-PORT-REF DEST="FRAME-PORT">/P/Loose</FRAME-PORT-REF></FRAME-PORT-REFS></CAN-FRAME-TRIGGERING>
+		</FRAME-TRIGGERINGS></CAN-PHYSICAL-CHANNEL></PHYSICAL-CHANNELS></CAN-CLUSTER>
+		<FRAME-PORT><SHORT-NAME>Loose</SHORT-NAME><COMMUNICATION-DIRECTION>OUT</COMMUNICATION-DIRECTION></FRAME-PORT>
+		<DIAGNOSTIC-DATA-IDENTIFIER><SHORT-NAME>Did</SHORT-NAME><DATA-ELEMENTS><DIAGNOSTIC-PARAMETER><BIT-OFFSET>0</BIT-OFFSET></DIAGNOSTIC-PARAMETER></DATA-ELEMENTS></DIAGNOSTIC-DATA-IDENTIFIER>
+		<SENDER-RECEIVER-INTERFACE><SHORT-NAME>I</SHORT-NAME></SENDER-RECEIVER-INTERFACE>
+		<R-PORT-PROTOTYPE><SHORT-NAME>Stray</SHORT-NAME><REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/P/I</REQUIRED-INTERFACE-TREF></R-PORT-PROTOTYPE>
+		<PORT-INTERFACE-MAPPING-SET><SHORT-NAME>Other</SHORT-NAME><X-REF DEST="SENDER-RECEIVER-INTERFACE">/P/I</X-REF></PORT-INTERFACE-MAPPING-SET>
+		</ELEMENTS></AR-PACKAGE>`)
+	desc := db.Find("/P").Child("DESC")
+	if got := desc.PlainText(); got != "first last bold" || desc.Child("L-2").Parent() != desc || desc.Child("L-2").Attr("L") != "EN" || desc.Attr("L") != "" {
+		t.Errorf("the text of the description: %q", got)
+	}
+	var none *Element
+	if none.PlainText() != "" || none.Attr("x") != "" || none.Child("x") != nil || none.All("x") != nil || none.Value("x") != "" || none.ShortName() != "" || childrenOf(none) != nil || variant(none) != nil {
+		t.Error("no element has something")
+	}
+	if m := db.PDUs()[0].Signals()[0]; m.ByteOrder != Opaque || m.ByteOrder.String() != "opaque" || BigEndian.String() != "big endian" {
+		t.Errorf("the byte order %s", m.ByteOrder)
+	}
+	for _, ft := range db.Clusters()[0].Channels()[0].FrameTriggerings() {
+		if id, ok := ft.Identifier(); ok {
+			t.Errorf("the identifier of %s is %d", ft.ShortName, id)
+		}
+		// a port that belongs to no control unit names no sender
+		if len(ft.Senders()) != 0 {
+			t.Errorf("senders %v", ft.Senders())
+		}
+	}
+	if d := db.DIDs()[0]; len(d.DataElements()) != 0 || d.Length() != 0 {
+		t.Error("a parameter without a data element is one")
+	}
+	// a port outside a component and a reference that is no port are no users
+	if users := db.Interfaces()[0].Users(); len(users) != 0 {
+		t.Errorf("users %v", users)
+	}
+	if p := (&Signal{Element: &Element{}}).Props(); p.BaseType != nil {
+		t.Error("a signal without a database has properties")
+	}
+	if db.firstPart(&Element{Name: "X"}).Name != "X" || owner(nil, "X") != nil {
+		t.Error("the first part of an element that is in no file")
+	}
+}
+
+// Files in UTF-16, as some tools write them.
+func TestUTF16(t *testing.T) {
+	text := `<?xml version="1.0" encoding="UTF-16"?><AUTOSAR><UNIT><SHORT-NAME>°C</SHORT-NAME></UNIT></AUTOSAR>`
+	for name, big := range map[string]bool{"little endian": false, "big endian": true} {
+		data := []byte{0xFF, 0xFE}
+		if big {
+			data = []byte{0xFE, 0xFF}
+		}
+		for _, r := range text {
+			if big {
+				data = append(data, byte(r>>8), byte(r))
+			} else {
+				data = append(data, byte(r), byte(r>>8))
+			}
+		}
+		db, err := ReadDocuments(Document{Name: "x.arxml", Data: data})
+		if err != nil || db.Find("/°C") == nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := ReadDocuments(Document{Name: "x.arxml", Data: data[:len(data)-1]}); err == nil {
+			t.Errorf("%s: half a character is read", name)
+		}
+		// the decoder of the standard library reads it the same way
+		converted, _ := toUTF8(data)
+		if root, err := slowParse(converted); err != nil || root.Child("UNIT").ShortName() != "°C" {
+			t.Errorf("%s by the decoder: %v", name, err)
+		}
+	}
+	// a file in a single-byte coding with a character of the upper half of Windows-1252
+	db, err := ReadDocuments(Document{Name: "x.arxml", Data: []byte("<?xml version=\"1.0\" encoding=\"windows-1252\"?><AUTOSAR><UNIT><SHORT-NAME>\x80</SHORT-NAME></UNIT></AUTOSAR>")})
+	if err != nil || db.Find("/€") == nil {
+		t.Errorf("Windows-1252: %v", err)
+	}
+}
+
+// A folder with a file that cannot be read.
+func TestUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(dir+"/nowhere", dir+"/broken.arxml"); err != nil {
+		return // no links on this system
+	}
+	if _, err := ReadFiles(dir); err == nil {
+		t.Error("a link that leads nowhere is read")
+	}
+	if _, err := ReadFiles(t.TempDir()); err == nil {
+		t.Error("an empty folder is a database")
 	}
 }

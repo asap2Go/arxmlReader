@@ -323,7 +323,7 @@ func (f *Frame) PDUs() []*PDUMapping {
 // that name it.
 func (f *Frame) Triggerings() []*FrameTriggering {
 	var out []*FrameTriggering
-	for _, ref := range f.db.refs[f.db.paths[f.Element]] {
+	for _, ref := range f.db.usersOf(f.db.paths[f.Element]) {
 		if ref.Name == "FRAME-REF" && ref.parent != nil && strings.HasSuffix(ref.parent.Name, "-FRAME-TRIGGERING") {
 			out = append(out, &FrameTriggering{Element: ref.parent, ShortName: ref.parent.ShortName(), db: f.db})
 		}
@@ -417,7 +417,7 @@ func (p *PDU) Signal(shortName string) *SignalMapping {
 // Frames returns the frames the PDU is sent in.
 func (p *PDU) Frames() []*Frame {
 	var out []*Frame
-	for _, ref := range p.db.refs[p.db.paths[p.Element]] {
+	for _, ref := range p.db.usersOf(p.db.paths[p.Element]) {
 		if ref.Name == "PDU-REF" && ref.parent != nil && ref.parent.Name == "PDU-TO-FRAME-MAPPING" {
 			if f := p.db.frame(owner(ref.parent.parent, p.db.frameKinds()...)); f != nil {
 				out = append(out, f)
@@ -509,7 +509,21 @@ func (s *Signal) SystemSignal() *Element { return s.db.Target(s.Element.Child("S
 // signal says of its form on the bus (NETWORK-REPRESENTATION-PROPS),
 // completed by what its system signal says (PHYSICAL-PROPS).
 func (s *Signal) Props() *DataProps {
-	return s.db.props(s.Element.Child("NETWORK-REPRESENTATION-PROPS"), s.SystemSignal().Child("PHYSICAL-PROPS"))
+	p := *s.props() // a copy: the one that is kept is not to be changed
+	return &p
+}
+
+// props returns the properties of the signal, made once for every
+// signal.
+func (s *Signal) props() *DataProps {
+	if s.db == nil {
+		return &DataProps{}
+	}
+	if p, ok := s.db.ready.Load(s.Element); ok {
+		return p.(*DataProps)
+	}
+	p, _ := s.db.ready.LoadOrStore(s.Element, s.db.props(s.Element.Child("NETWORK-REPRESENTATION-PROPS"), s.SystemSignal().Child("PHYSICAL-PROPS")))
+	return p.(*DataProps)
 }
 
 // InitValue returns the internal value the signal has before it was
@@ -526,7 +540,7 @@ func (s *Signal) InitValue() (float64, bool) {
 // PDUs returns the PDUs the signal is sent in.
 func (s *Signal) PDUs() []*PDU {
 	var out []*PDU
-	for _, ref := range s.db.refs[s.db.paths[s.Element]] {
+	for _, ref := range s.db.usersOf(s.db.paths[s.Element]) {
 		if ref.Name == "I-SIGNAL-REF" && ref.parent != nil && ref.parent.Name == "I-SIGNAL-TO-I-PDU-MAPPING" {
 			if p := s.db.pdu(owner(ref.parent, "I-SIGNAL-I-PDU")); p != nil {
 				out = append(out, p)
@@ -649,7 +663,7 @@ func (m *SignalMapping) Decode(pdu []byte) (SignalValue, error) {
 	if err != nil {
 		return SignalValue{}, err
 	}
-	props := m.Signal.Props()
+	props := m.Signal.props()
 	v := SignalValue{Raw: raw, Internal: internalOf(raw, m.Signal.Length(), props.BaseType)}
 	if props.Unit != nil {
 		v.Unit = props.Unit.DisplayName
@@ -730,7 +744,7 @@ func (m *SignalMapping) Encode(pdu []byte, physical float64) error {
 	if m.Signal == nil {
 		return errSignal
 	}
-	props := m.Signal.Props()
+	props := m.Signal.props()
 	internal := physical
 	if props.CompuMethod != nil {
 		var err error
@@ -746,7 +760,7 @@ func (m *SignalMapping) EncodeText(pdu []byte, text string) error {
 	if m.Signal == nil {
 		return errSignal
 	}
-	props := m.Signal.Props()
+	props := m.Signal.props()
 	if props.CompuMethod == nil {
 		return fmt.Errorf("the signal %s has no texts", m.Signal.ShortName)
 	}

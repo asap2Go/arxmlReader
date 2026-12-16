@@ -144,7 +144,7 @@ func (db *Database) Components() []*Component {
 // Component returns the software component type with a path, nil if
 // there is none.
 func (db *Database) Component(path string) *Component {
-	for _, e := range db.byPath[path] {
+	for _, e := range db.parts(path) {
 		if c := db.component(e); c != nil {
 			return c
 		}
@@ -190,7 +190,7 @@ func (c *Component) behaviors() []*Element {
 	var out []*Element
 	for _, e := range c.db.merged(c.Element, "INTERNAL-BEHAVIORS") {
 		// a behavior that is split is taken once; its lists are merged
-		if parts := c.db.byPath[c.db.paths[e]]; e.Name == "SWC-INTERNAL-BEHAVIOR" && (len(parts) == 0 || c.db.firstPart(e) == e) {
+		if e.Name == "SWC-INTERNAL-BEHAVIOR" && c.db.firstPart(e) == e {
 			out = append(out, e)
 		}
 	}
@@ -266,7 +266,7 @@ func (db *Database) Interfaces() []*Interface {
 // Interface returns the port interface with a path, nil if there is
 // none.
 func (db *Database) Interface(path string) *Interface {
-	for _, e := range db.byPath[path] {
+	for _, e := range db.parts(path) {
 		if i := db.portInterface(e); i != nil {
 			return i
 		}
@@ -338,7 +338,7 @@ func (i *Interface) Errors() map[string]int {
 // component it belongs to: who offers and who needs it.
 func (i *Interface) Users() []*PortUse {
 	var out []*PortUse
-	for _, ref := range i.db.refs[i.db.paths[i.Element]] {
+	for _, ref := range i.db.usersOf(i.db.paths[i.Element]) {
 		port := ref.parent
 		if port == nil || !strings.HasSuffix(port.Name, "-PORT-PROTOTYPE") {
 			continue

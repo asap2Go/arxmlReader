@@ -132,7 +132,7 @@ func (d *DTC) Path() string { return d.db.paths[d.Element] }
 // mapped to the trouble code: what the software reports to set it.
 func (d *DTC) Events() []string {
 	var out []string
-	for _, ref := range d.db.refs[d.db.paths[d.Element]] {
+	for _, ref := range d.db.usersOf(d.db.paths[d.Element]) {
 		if ref.parent != nil && strings.HasPrefix(ref.parent.Name, "DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-") {
 			if event := ref.parent.Child("DIAGNOSTIC-EVENT-REF"); event != nil {
 				out = append(out, last(event))

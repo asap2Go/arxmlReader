@@ -19,13 +19,19 @@ type Database struct {
 	// folder come in the order of their names.
 	Files []*File
 
-	byPath   map[string][]*Element // the elements with a SHORT-NAME by their path
-	paths    map[*Element]string   // and the path of each of them
-	byKind   map[string][]*Element // the same elements by the name of the element
-	refs     map[string][]*Element // the references by the path they name
-	relative []*Element            // references whose path starts at a package, until they are resolved
-	fileOf   map[*Element]*File    // by the root of a file
-	warnings []string
+	// the elements with a SHORT-NAME by their path: the first of a path,
+	// and the further parts of the few that are split over files
+	first  map[string]*Element
+	more   map[string][]*Element
+	paths  map[*Element]string   // the path of each of them
+	byKind map[string][]*Element // the same elements by the name of the element
+	// all references, and by the path they name once somebody asks who
+	// names an element
+	refs      []*Element
+	users     map[string][]*Element
+	usersOnce sync.Once
+	fileOf    map[*Element]*File // by the root of a file
+	warnings  []string
 	// what the views made ready, by the element they made it of
 	ready sync.Map
 }
@@ -93,7 +99,12 @@ func ReadDocuments(docs ...Document) (*Database, error) {
 	if len(docs) == 0 {
 		return nil, errors.New("no file given")
 	}
-	db := &Database{byPath: map[string][]*Element{}, paths: map[*Element]string{}, byKind: map[string][]*Element{}, refs: map[string][]*Element{}, fileOf: map[*Element]*File{}}
+	// room for the elements with a SHORT-NAME: about one in 400 bytes
+	size := 0
+	for i := range docs {
+		size += len(docs[i].Data)
+	}
+	db := &Database{first: make(map[string]*Element, size/400), more: map[string][]*Element{}, paths: make(map[*Element]string, size/400), byKind: map[string][]*Element{}, fileOf: map[*Element]*File{}}
 	roots := make([]*Element, len(docs))
 	errs := make([]error, len(docs))
 	var wg sync.WaitGroup
@@ -145,25 +156,25 @@ func IsRef(e *Element) bool {
 func (db *Database) index(e *Element, path string) {
 	if name := e.ShortName(); name != "" {
 		path += "/" + name
-		// an element that is split over files is listed once, as its
-		// first part
-		first := true
-		for _, other := range db.byPath[path] {
-			first = first && other.Name != e.Name
-		}
-		if first {
+		if other, taken := db.first[path]; !taken {
+			db.first[path] = e
 			db.byKind[e.Name] = append(db.byKind[e.Name], e)
+		} else {
+			// an element that is split over files is listed once, as its
+			// first part
+			known := other.Name == e.Name
+			for _, part := range db.more[path] {
+				known = known || part.Name == e.Name
+			}
+			if !known {
+				db.byKind[e.Name] = append(db.byKind[e.Name], e)
+			}
+			db.more[path] = append(db.more[path], e)
 		}
-		db.byPath[path] = append(db.byPath[path], e)
 		db.paths[e] = path
 	}
 	if e.Text != "" && IsRef(e) {
-		// a path that starts at a package waits until all packages are known
-		if strings.HasPrefix(e.Text, "/") {
-			db.refs[e.Text] = append(db.refs[e.Text], e)
-		} else {
-			db.relative = append(db.relative, e)
-		}
+		db.refs = append(db.refs, e)
 	}
 	for _, c := range e.Children {
 		db.index(c, path)
@@ -181,20 +192,22 @@ func (db *Database) warn(format string, args ...interface{}) {
 // check looks for what is wrong with the data: paths that two elements
 // of different kinds have, and references that lead nowhere.
 func (db *Database) check() {
-	for _, ref := range db.relative {
-		if path, ok := db.absolute(ref); ok {
-			db.refs[path] = append(db.refs[path], ref)
-		} else {
+	dead := map[string]*Element{} // the first reference to every path that is not there
+	for _, ref := range db.refs {
+		path, ok := db.absolute(ref)
+		switch {
+		case !ok:
 			db.warn("%s: the %s names %s, and no package above it says where such a path starts (REFERENCE-BASE)", db.where(ref), ref.Name, ref.Text)
+		case db.first[path] == nil && dead[path] == nil:
+			dead[path] = ref
 		}
 	}
-	db.relative = nil
-	paths := make([]string, 0, len(db.byPath))
-	for path, list := range db.byPath {
-		for _, e := range list[1:] {
-			// a package and many other elements may be split over files; two
-			// elements of different kinds under one path are something else
-			if e.Name != list[0].Name {
+	// a package and many other elements may be split over files; two
+	// elements of different kinds under one path are something else
+	paths := make([]string, 0, len(db.more))
+	for path, list := range db.more {
+		for _, e := range list {
+			if e.Name != db.first[path].Name {
 				paths = append(paths, path)
 				break
 			}
@@ -202,20 +215,46 @@ func (db *Database) check() {
 	}
 	sort.Strings(paths)
 	for _, path := range paths {
-		list := db.byPath[path]
-		db.warn("%s is the path of a %s and of a %s", path, list[0].Name, list[1].Name)
-	}
-	dead := make([]string, 0)
-	for path := range db.refs {
-		if len(db.byPath[path]) == 0 {
-			dead = append(dead, path)
+		for _, e := range db.more[path] {
+			if e.Name != db.first[path].Name {
+				db.warn("%s is the path of a %s and of a %s", path, db.first[path].Name, e.Name)
+				break
+			}
 		}
 	}
-	sort.Strings(dead)
-	for _, path := range dead {
-		ref := db.refs[path][0]
+	paths = paths[:0]
+	for path := range dead {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		ref := dead[path]
 		db.warn("%s: the %s names %s, which is in none of the files", db.where(ref), ref.Name, path)
 	}
+}
+
+// parts returns the elements of a path: one, or the parts of an element
+// that is split over files.
+func (db *Database) parts(path string) []*Element {
+	e := db.first[path]
+	if e == nil {
+		return nil
+	}
+	return append([]*Element{e}, db.more[path]...)
+}
+
+// usersOf returns the references that name a path. The list of all of
+// them is made when it is first asked for.
+func (db *Database) usersOf(path string) []*Element {
+	db.usersOnce.Do(func() {
+		db.users = make(map[string][]*Element, len(db.refs)/2)
+		for _, ref := range db.refs {
+			if path, ok := db.absolute(ref); ok {
+				db.users[path] = append(db.users[path], ref)
+			}
+		}
+	})
+	return db.users[path]
 }
 
 // where names the place of an element for a message: its file and the
@@ -242,16 +281,13 @@ func (db *Database) Warnings() []string { return append([]string(nil), db.warnin
 // over several files, it is the part that was read first; FindAll
 // returns all parts.
 func (db *Database) Find(path string) *Element {
-	if list := db.byPath[path]; len(list) > 0 {
-		return list[0]
-	}
-	return nil
+	return db.first[path]
 }
 
 // FindAll returns the elements with a path. A package, and what else
 // may be split over files, is one element in every file it is in.
 func (db *Database) FindAll(path string) []*Element {
-	return append([]*Element(nil), db.byPath[path]...)
+	return db.parts(path)
 }
 
 // Path returns the path of an element: the SHORT-NAMEs of the elements
@@ -313,17 +349,20 @@ func (db *Database) Target(ref *Element) *Element {
 	if !ok {
 		return nil
 	}
-	list := db.byPath[path]
-	if len(list) == 0 {
+	target := db.first[path]
+	if target == nil {
 		return nil
 	}
-	dest := ref.Attr("DEST")
-	for _, e := range list {
-		if e.Name == dest {
-			return e
+	if parts := db.more[path]; parts != nil {
+		if dest := ref.Attr("DEST"); target.Name != dest {
+			for _, e := range parts {
+				if e.Name == dest {
+					return e
+				}
+			}
 		}
 	}
-	return list[0]
+	return target
 }
 
 // absolute returns the full path a reference names.
@@ -363,7 +402,7 @@ func (db *Database) Referrers(e *Element) []*Element {
 	if !ok {
 		return nil
 	}
-	return append([]*Element(nil), db.refs[path]...)
+	return append([]*Element(nil), db.usersOf(path)...)
 }
 
 // owner returns the nearest element above e, or e itself, with one of
@@ -382,10 +421,11 @@ func owner(e *Element, names ...string) *Element {
 // merged returns the children of a name of all parts of an element that
 // is split over files: the lists inside them, one after the other.
 func (db *Database) merged(e *Element, list string) []*Element {
-	parts := db.byPath[db.paths[e]]
-	if len(parts) <= 1 {
+	path := db.paths[e]
+	if db.more[path] == nil {
 		return childrenOf(e.Child(list))
 	}
+	parts := db.parts(path)
 	var out []*Element
 	for _, part := range parts {
 		if part.Name == e.Name {
@@ -397,7 +437,7 @@ func (db *Database) merged(e *Element, list string) []*Element {
 
 // firstPart returns the part of an element that was read first.
 func (db *Database) firstPart(e *Element) *Element {
-	for _, part := range db.byPath[db.paths[e]] {
+	for _, part := range db.parts(db.paths[e]) {
 		if part.Name == e.Name {
 			return part
 		}

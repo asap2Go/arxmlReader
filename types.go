@@ -290,7 +290,7 @@ func (db *Database) DataTypes() []*DataType {
 
 // DataType returns the data type with a path, nil if there is none.
 func (db *Database) DataType(path string) *DataType {
-	for _, e := range db.byPath[path] {
+	for _, e := range db.parts(path) {
 		if t := db.dataType(e); t != nil {
 			return t
 		}
@@ -334,7 +334,7 @@ func (t *DataType) Implementation() *DataType {
 	if t.Kind == "IMPLEMENTATION-DATA-TYPE" {
 		return t
 	}
-	for _, ref := range t.db.refs[t.db.paths[t.Element]] {
+	for _, ref := range t.db.usersOf(t.db.paths[t.Element]) {
 		if ref.Name == "APPLICATION-DATA-TYPE-REF" && ref.parent != nil && ref.parent.Name == "DATA-TYPE-MAP" {
 			if impl := t.db.dataType(t.db.Target(ref.parent.Child("IMPLEMENTATION-DATA-TYPE-REF"))); impl != nil {
 				return impl
