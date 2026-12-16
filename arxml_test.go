@@ -635,7 +635,7 @@ func TestSignalValues(t *testing.T) {
 	}
 	// the message again from the values
 	again := make([]byte, 8)
-	for name, value := range map[string]interface{}{"EngineSpeed": 2500.0, "CoolantTemp": 30.0, "State": "running", "Gear": "reverse", "Torque": -1.5, "Counter": 9.0} {
+	for name, value := range map[string]any{"EngineSpeed": 2500.0, "CoolantTemp": 30.0, "State": "running", "Gear": "reverse", "Torque": -1.5, "Counter": 9.0} {
 		var err error
 		if text, isText := value.(string); isText {
 			err = engine.Signal(name).EncodeText(again, text)
@@ -994,11 +994,15 @@ func TestElementsAndCorners(t *testing.T) {
 	if got := desc.PlainText(); got != "first last bold" || desc.Child("L-2").Parent() != desc || desc.Child("L-2").Attr("L") != "EN" || desc.Attr("L") != "" {
 		t.Errorf("the text of the description: %q", got)
 	}
+	typed := &Element{Name: "X", Attrs: []Attr{{"xsi:type", "T"}}}
+	if typed.Type() != "T" || desc.Type() != "" {
+		t.Errorf("the type an element declares: %q", typed.Type())
+	}
 	var none *Element
-	if none.PlainText() != "" || none.Attr("x") != "" || none.Child("x") != nil || none.All("x") != nil || none.Value("x") != "" || none.ShortName() != "" || childrenOf(none) != nil || variant(none) != nil {
+	if none.Type() != "" || none.PlainText() != "" || none.Attr("x") != "" || none.Child("x") != nil || none.All("x") != nil || none.Value("x") != "" || none.ShortName() != "" || childrenOf(none) != nil || variant(none) != nil {
 		t.Error("no element has something")
 	}
-	if m := db.PDUs()[0].Signals()[0]; m.ByteOrder != Opaque || m.ByteOrder.String() != "opaque" || BigEndian.String() != "big endian" {
+	if m := db.PDUs()[0].Signals()[0]; m.ByteOrder != Opaque || m.ByteOrder.String() != "opaque" || BigEndian.String() != "big endian" || ByteOrder(7).String() != "ByteOrder(7)" {
 		t.Errorf("the byte order %s", m.ByteOrder)
 	}
 	for _, ft := range db.Clusters()[0].Channels()[0].FrameTriggerings() {

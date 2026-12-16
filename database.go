@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -68,7 +69,7 @@ func ReadFile(name string) (*Database, error) { return ReadFiles(name) }
 func ReadFiles(names ...string) (*Database, error) {
 	docs, err := load(names)
 	if err != nil {
-		log.Error("ARXML files could not be read", "files", names, "err", err)
+		logger().Error("ARXML files could not be read", "files", names, "err", err)
 		return nil, err
 	}
 	return ReadDocuments(docs...)
@@ -124,10 +125,10 @@ func ReadDocuments(docs ...Document) (*Database, error) {
 	start := time.Now()
 	db, err := readDocuments(docs)
 	if err != nil {
-		log.Error("ARXML files could not be read", "files", len(docs), "err", err)
+		logger().Error("ARXML files could not be read", "files", len(docs), "err", err)
 		return nil, err
 	}
-	log.Debug("ARXML files read", "files", len(docs), "warnings", len(db.Warnings()), "duration", time.Since(start))
+	logger().Debug("ARXML files read", "files", len(docs), "warnings", len(db.Warnings()), "duration", time.Since(start))
 	return db, nil
 }
 
@@ -144,16 +145,21 @@ func readDocuments(docs []Document) (*Database, error) {
 	roots := make([]*Element, len(docs))
 	errs := make([]error, len(docs))
 	var wg sync.WaitGroup
+	// as many files at a time as there are threads for Go code: more
+	// would only hold the trees of more files in memory at once
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i := range docs {
 		wg.Add(1)
+		slots <- struct{}{}
 		go func(i int) {
 			defer wg.Done()
+			defer func() { <-slots }()
 			errs[i] = guarded(func() (err error) {
 				roots[i], err = parseElements(docs[i].Data)
 				return err
 			})
 			if errs[i] == nil {
-				log.Debug("ARXML file parsed", "file", docs[i].Name, "bytes", len(docs[i].Data))
+				logger().Debug("ARXML file parsed", "file", docs[i].Name, "bytes", len(docs[i].Data))
 			}
 		}(i)
 	}
@@ -225,7 +231,8 @@ func (db *Database) index(e *Element, path string) {
 
 // warn notes what is wrong with the data without keeping it from being
 // read.
-func (db *Database) warn(format string, args ...interface{}) {
+func (db *Database) warn(format string, args ...any) {
+	log := logger()
 	if len(db.warnings) < maxWarnings {
 		text := fmt.Sprintf(format, args...)
 		db.warnings = append(db.warnings, text)

@@ -90,6 +90,10 @@ func (e *Element) Value(name string) string {
 	return ""
 }
 
+// Type returns the type the element declares for itself (the attribute
+// xsi:type), "" if it declares none.
+func (e *Element) Type() string { return e.Attr("xsi:type") }
+
 // ShortName returns the SHORT-NAME of the element, "" if it has none.
 func (e *Element) ShortName() string { return e.Value("SHORT-NAME") }
 

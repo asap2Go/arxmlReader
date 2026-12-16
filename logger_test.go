@@ -105,3 +105,23 @@ func TestSetLogger(t *testing.T) {
 		t.Errorf("after the log was switched off: %v, %.200s", err, buf.String())
 	}
 }
+
+// A logger may be set while files are read in other goroutines.
+func TestSetLoggerWhileReading(t *testing.T) {
+	defer SetLogger(nil)
+	done := make(chan bool)
+	for i := 0; i < 4; i++ {
+		go func() {
+			demo(t)
+			done <- true
+		}()
+	}
+	for i := 0; i < 20; i++ {
+		logger, _ := logged(slog.LevelDebug)
+		SetLogger(logger)
+		SetLogger(nil)
+	}
+	for i := 0; i < 4; i++ {
+		<-done
+	}
+}

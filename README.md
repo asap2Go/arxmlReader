@@ -111,7 +111,7 @@ references that lead nowhere, and paths that elements of different kinds share.
 The library prints nothing and logs nothing by default. `SetLogger` takes a logger of `log/slog`:
 ```go
 handler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})
-arxmlReader.SetLogger(slog.New(handler)) // before files are read; nil switches it off
+arxmlReader.SetLogger(slog.New(handler)) // at any time; nil switches it off
 ```
 It gets the warnings at warn level when they are found, files that cannot be read at error level
 (they are the error of `ReadFiles` as well) and what was read at debug level.
@@ -143,7 +143,8 @@ It gets the warnings at warn level when they are found, files that cannot be rea
 Files are read by a reader of their own for the plain shape nearly all XML of this kind has
 (`fastxml.go`). Whatever it does not know for certain it hands to the decoder of the standard
 library, which reads the file instead and words the errors; tests and a fuzz target hold the two
-to the same result. Several files are read at the same time.
+to the same result. Several files are read at the same time, as many as Go has threads for
+(`GOMAXPROCS`).
 
 Measured with `go test -bench . -benchtime=1s` on two cores of a cloud machine, the median of
 three runs in turns with the first version:

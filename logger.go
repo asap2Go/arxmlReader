@@ -3,6 +3,7 @@ package arxmlReader
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 )
 
 // discard is a handler that is enabled for no level and so takes no record.
@@ -15,9 +16,20 @@ func (d discard) WithGroup(string) slog.Handler           { return d }
 
 var silent = slog.New(discard{})
 
-// log is the logger of this package. It writes nothing until SetLogger is
-// called, so that the package stays silent inside other programs.
-var log = silent
+// current is the logger SetLogger was given, nil for none. It is atomic
+// because files are read in goroutines of their own, which may log while
+// a program sets another logger.
+var current atomic.Pointer[slog.Logger]
+
+// logger returns the logger of this package. It writes nothing until
+// SetLogger is called, so that the package stays silent inside other
+// programs.
+func logger() *slog.Logger {
+	if l := current.Load(); l != nil {
+		return l
+	}
+	return silent
+}
 
 // SetLogger sets the logger of this package; nil switches logging off
 // again. By default nothing is logged, and the default logger of log/slog
@@ -28,10 +40,6 @@ var log = silent
 // Database.Warnings lists is logged at warn level when it is found. What
 // was read, and how long it took, is logged at debug level.
 //
-// Call it before files are read, not while they are.
-func SetLogger(l *slog.Logger) {
-	if l == nil {
-		l = silent
-	}
-	log = l
-}
+// It may be called at any time, also while files are read: what is
+// logged after it returns goes to the new logger.
+func SetLogger(l *slog.Logger) { current.Store(l) }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -65,7 +66,15 @@ const (
 )
 
 func (o ByteOrder) String() string {
-	return [...]string{"little endian", "big endian", "opaque"}[o]
+	switch o {
+	case LittleEndian:
+		return "little endian"
+	case BigEndian:
+		return "big endian"
+	case Opaque:
+		return "opaque"
+	}
+	return "ByteOrder(" + strconv.Itoa(int(o)) + ")"
 }
 
 // byteOrder reads PACKING-BYTE-ORDER.
