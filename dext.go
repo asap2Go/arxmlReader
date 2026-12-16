@@ -96,13 +96,19 @@ type DiagService struct {
 	db *Database
 }
 
-// serviceIDs are the service identifiers of UDS by the kind of element.
+// serviceIDs are the service identifiers by the kind of element: those
+// of UDS, and the modes of OBD for the kinds that stand for one mode.
+// The four kinds of 0x29 are the parts of the authentication service.
 var serviceIDs = map[string]int{
 	"SESSION-CONTROL": 0x10, "ECU-RESET": 0x11, "CLEAR-DIAGNOSTIC-INFORMATION": 0x14, "READ-DTC-INFORMATION": 0x19, "READ-DATA-BY-IDENTIFIER": 0x22,
-	"READ-MEMORY-BY-ADDRESS": 0x23, "READ-SCALING-DATA-BY-IDENTIFIER": 0x24, "SECURITY-ACCESS": 0x27, "COM-CONTROL": 0x28, "AUTHENTICATION": 0x29,
+	"READ-MEMORY-BY-ADDRESS": 0x23, "READ-SCALING-DATA-BY-IDENTIFIER": 0x24, "SECURITY-ACCESS": 0x27, "COM-CONTROL": 0x28,
+	"DE-AUTHENTICATION": 0x29, "VERIFY-CERTIFICATE-UNIDIRECTIONAL": 0x29, "VERIFY-CERTIFICATE-BIDIRECTIONAL": 0x29, "PROOF-OF-OWNERSHIP": 0x29,
 	"READ-DATA-BY-PERIODIC-ID": 0x2A, "DYNAMICALLY-DEFINE-DATA-IDENTIFIER": 0x2C, "WRITE-DATA-BY-IDENTIFIER": 0x2E, "IO-CONTROL": 0x2F, "ROUTINE-CONTROL": 0x31,
 	"REQUEST-DOWNLOAD": 0x34, "REQUEST-UPLOAD": 0x35, "DATA-TRANSFER": 0x36, "TRANSFER-EXIT": 0x37, "REQUEST-FILE-TRANSFER": 0x38, "WRITE-MEMORY-BY-ADDRESS": 0x3D,
 	"CONTROL-DTC-SETTING": 0x85, "RESPONSE-ON-EVENT": 0x86,
+	"REQUEST-CURRENT-POWERTRAIN-DATA": 0x01, "REQUEST-POWERTRAIN-FREEZE-FRAME-DATA": 0x02, "CLEAR-RESET-EMISSION-RELATED-INFO": 0x04,
+	"REQUEST-ON-BOARD-MONITORING-TEST-RESULTS": 0x06, "REQUEST-CONTROL-OF-ON-BOARD-DEVICE": 0x08, "REQUEST-VEHICLE-INFO": 0x09,
+	"REQUEST-EMISSION-RELATED-DTC-PERMANENT-STATUS": 0x0A,
 }
 
 // DTCs returns the trouble codes of all files.
@@ -114,7 +120,7 @@ func (db *Database) DTCs() []*DTC {
 		}
 		for _, e := range db.byKind[kind] {
 			d := &DTC{Element: e, ShortName: e.ShortName(), Kind: kind, Severity: e.Value("SEVERITY"), db: db}
-			for _, name := range []string{"UDS-DTC-VALUE", "OBD-DTC-VALUE", "DTC-VALUE"} {
+			for _, name := range []string{"UDS-DTC-VALUE", "OBD-DTC-VALUE", "J-1939-DTC-VALUE"} {
 				if n, ok := parseInt(e.Value(name)); ok && n >= 0 && n <= math.MaxUint32 && !d.HasValue {
 					d.Value, d.HasValue = uint32(n), true
 				}
@@ -169,7 +175,7 @@ func (d *DID) Path() string { return d.db.paths[d.Element] }
 func (d *DID) DataElements() []*DIDElement {
 	var out []*DIDElement
 	for _, p := range d.Element.Child("DATA-ELEMENTS").All("DIAGNOSTIC-PARAMETER") {
-		e := p.Child("DATA-ELEMENT").Child("DIAGNOSTIC-DATA-ELEMENT")
+		e := p.Child("DATA-ELEMENTS").Child("DIAGNOSTIC-DATA-ELEMENT")
 		if e == nil {
 			continue
 		}
@@ -260,12 +266,30 @@ func (db *Database) securityLevel(e *Element) *SecurityLevel {
 	return l
 }
 
+// customClass is the kind of element that gives a service of the
+// manufacturer its identifier.
+const customClass = "DIAGNOSTIC-CUSTOM-SERVICE-CLASS"
+
 // DiagServices returns the services of the diagnostic extract of all
-// files: the elements of the kinds that are services of UDS, and those
-// that name a class of service or a permission.
+// files: the elements of the kinds that are services, and those that
+// name a class of service. A service of the manufacturer is written as
+// an element that names its class, or, in older releases of the
+// schema, as the class alone: such a class is a service of the kind
+// CUSTOM-SERVICE-CLASS as long as no element names it.
 func (db *Database) DiagServices() []*DiagService {
 	var out []*DiagService
 	for _, kind := range db.Kinds() {
+		if kind == customClass {
+			for _, e := range db.byKind[kind] {
+				if db.namedAsClass(e) {
+					continue
+				}
+				s := &DiagService{Element: e, ShortName: e.ShortName(), Kind: strings.TrimPrefix(kind, "DIAGNOSTIC-"), db: db}
+				s.SID, _ = integer(e.Child("CUSTOM-SERVICE-ID"))
+				out = append(out, s)
+			}
+			continue
+		}
 		if !strings.HasPrefix(kind, "DIAGNOSTIC-") || strings.HasSuffix(kind, "-CLASS") {
 			continue
 		}
@@ -283,6 +307,17 @@ func (db *Database) DiagServices() []*DiagService {
 		}
 	}
 	return out
+}
+
+// namedAsClass reports whether a service names the element as its
+// class.
+func (db *Database) namedAsClass(class *Element) bool {
+	for _, ref := range db.usersOf(db.paths[class]) {
+		if ref.Name == "CUSTOM-SERVICE-CLASS-REF" {
+			return true
+		}
+	}
+	return false
 }
 
 // isServiceInstance reports whether an element names a class of

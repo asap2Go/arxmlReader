@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Test data of arxmlReader, written by a script: software components, their ports and interfaces; a part of the package of signals and a part of a component that are split off -->
-<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_4-2-2.xsd">
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_00051.xsd">
   <AR-PACKAGES>
     <AR-PACKAGE>
       <SHORT-NAME>Demo</SHORT-NAME>
@@ -126,10 +126,12 @@
                   <SHORT-NAME>Lost</SHORT-NAME>
                   <REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/Demo/Interfaces/Missing_I</REQUIRED-INTERFACE-TREF>
                 </R-PORT-PROTOTYPE>
+              </PORTS>
+              <PORT-GROUPS>
                 <PORT-GROUP>
                   <SHORT-NAME>Group</SHORT-NAME>
                 </PORT-GROUP>
-              </PORTS>
+              </PORT-GROUPS>
               <INTERNAL-BEHAVIORS>
                 <SWC-INTERNAL-BEHAVIOR>
                   <SHORT-NAME>Behavior</SHORT-NAME>

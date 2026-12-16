@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Test data of arxmlReader, written by a script: the diagnostic extract: trouble codes, data identifiers, routines, sessions and services -->
-<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_4-2-2.xsd">
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_00051.xsd">
   <AR-PACKAGES>
     <AR-PACKAGE>
       <SHORT-NAME>Demo</SHORT-NAME>
@@ -34,6 +34,10 @@
               <SHORT-NAME>P0562</SHORT-NAME>
               <OBD-DTC-VALUE>0x0562</OBD-DTC-VALUE>
             </DIAGNOSTIC-TROUBLE-CODE-OBD>
+            <DIAGNOSTIC-TROUBLE-CODE-J-1939>
+              <SHORT-NAME>SPN110</SHORT-NAME>
+              <J-1939-DTC-VALUE>110</J-1939-DTC-VALUE>
+            </DIAGNOSTIC-TROUBLE-CODE-J-1939>
             <DIAGNOSTIC-EVENT>
               <SHORT-NAME>CoolantSensorOpen</SHORT-NAME>
             </DIAGNOSTIC-EVENT>
@@ -60,14 +64,15 @@
             </DIAGNOSTIC-EVENT-TO-TROUBLE-CODE-UDS-MAPPING>
             <DIAGNOSTIC-DATA-IDENTIFIER>
               <SHORT-NAME>VIN</SHORT-NAME>
+              <ID>0xf190</ID>
               <DATA-ELEMENTS>
                 <DIAGNOSTIC-PARAMETER>
                   <BIT-OFFSET>0</BIT-OFFSET>
-                  <DATA-ELEMENT>
+                  <DATA-ELEMENTS>
                     <DIAGNOSTIC-DATA-ELEMENT>
                       <SHORT-NAME>Characters</SHORT-NAME>
-                      <MAX-NUMBER-OF-ELEMENTS>17</MAX-NUMBER-OF-ELEMENTS>
                       <ARRAY-SIZE-SEMANTICS>FIXED-SIZE</ARRAY-SIZE-SEMANTICS>
+                      <MAX-NUMBER-OF-ELEMENTS>17</MAX-NUMBER-OF-ELEMENTS>
                       <SW-DATA-DEF-PROPS>
                         <SW-DATA-DEF-PROPS-VARIANTS>
                           <SW-DATA-DEF-PROPS-CONDITIONAL>
@@ -76,18 +81,18 @@
                         </SW-DATA-DEF-PROPS-VARIANTS>
                       </SW-DATA-DEF-PROPS>
                     </DIAGNOSTIC-DATA-ELEMENT>
-                  </DATA-ELEMENT>
+                  </DATA-ELEMENTS>
                 </DIAGNOSTIC-PARAMETER>
               </DATA-ELEMENTS>
-              <ID>0xF190</ID>
               <REPRESENTS-VIN>true</REPRESENTS-VIN>
             </DIAGNOSTIC-DATA-IDENTIFIER>
             <DIAGNOSTIC-DATA-IDENTIFIER>
               <SHORT-NAME>Temperatures</SHORT-NAME>
+              <ID>4097</ID>
               <DATA-ELEMENTS>
                 <DIAGNOSTIC-PARAMETER>
                   <BIT-OFFSET>0</BIT-OFFSET>
-                  <DATA-ELEMENT>
+                  <DATA-ELEMENTS>
                     <DIAGNOSTIC-DATA-ELEMENT>
                       <SHORT-NAME>Coolant</SHORT-NAME>
                       <SW-DATA-DEF-PROPS>
@@ -99,11 +104,11 @@
                         </SW-DATA-DEF-PROPS-VARIANTS>
                       </SW-DATA-DEF-PROPS>
                     </DIAGNOSTIC-DATA-ELEMENT>
-                  </DATA-ELEMENT>
+                  </DATA-ELEMENTS>
                 </DIAGNOSTIC-PARAMETER>
                 <DIAGNOSTIC-PARAMETER>
                   <BIT-OFFSET>8</BIT-OFFSET>
-                  <DATA-ELEMENT>
+                  <DATA-ELEMENTS>
                     <DIAGNOSTIC-DATA-ELEMENT>
                       <SHORT-NAME>Oil</SHORT-NAME>
                       <SW-DATA-DEF-PROPS>
@@ -114,11 +119,11 @@
                         </SW-DATA-DEF-PROPS-VARIANTS>
                       </SW-DATA-DEF-PROPS>
                     </DIAGNOSTIC-DATA-ELEMENT>
-                  </DATA-ELEMENT>
+                  </DATA-ELEMENTS>
                 </DIAGNOSTIC-PARAMETER>
                 <DIAGNOSTIC-PARAMETER>
                   <BIT-OFFSET>16</BIT-OFFSET>
-                  <DATA-ELEMENT>
+                  <DATA-ELEMENTS>
                     <DIAGNOSTIC-DATA-ELEMENT>
                       <SHORT-NAME>Torque</SHORT-NAME>
                       <SW-DATA-DEF-PROPS>
@@ -130,11 +135,11 @@
                         </SW-DATA-DEF-PROPS-VARIANTS>
                       </SW-DATA-DEF-PROPS>
                     </DIAGNOSTIC-DATA-ELEMENT>
-                  </DATA-ELEMENT>
+                  </DATA-ELEMENTS>
                 </DIAGNOSTIC-PARAMETER>
                 <DIAGNOSTIC-PARAMETER>
                   <BIT-OFFSET>32</BIT-OFFSET>
-                  <DATA-ELEMENT>
+                  <DATA-ELEMENTS>
                     <DIAGNOSTIC-DATA-ELEMENT>
                       <SHORT-NAME>Unknown</SHORT-NAME>
                       <SW-DATA-DEF-PROPS>
@@ -143,10 +148,9 @@
                         </SW-DATA-DEF-PROPS-VARIANTS>
                       </SW-DATA-DEF-PROPS>
                     </DIAGNOSTIC-DATA-ELEMENT>
-                  </DATA-ELEMENT>
+                  </DATA-ELEMENTS>
                 </DIAGNOSTIC-PARAMETER>
               </DATA-ELEMENTS>
-              <ID>4097</ID>
             </DIAGNOSTIC-DATA-IDENTIFIER>
             <DIAGNOSTIC-DATA-IDENTIFIER>
               <SHORT-NAME>Empty</SHORT-NAME>
@@ -205,7 +209,12 @@
             </DIAGNOSTIC-READ-DATA-BY-IDENTIFIER-CLASS>
             <DIAGNOSTIC-CUSTOM-SERVICE-CLASS>
               <SHORT-NAME>CustomClass</SHORT-NAME>
-              <CUSTOM-SERVICE-ID>0xBA</CUSTOM-SERVICE-ID>
+              <CUSTOM-SERVICE-ID>0xba</CUSTOM-SERVICE-ID>
+            </DIAGNOSTIC-CUSTOM-SERVICE-CLASS>
+            <DIAGNOSTIC-CUSTOM-SERVICE-CLASS>
+              <SHORT-NAME>OlderCustom</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Extended_Unlocked</ACCESS-PERMISSION-REF>
+              <CUSTOM-SERVICE-ID>187</CUSTOM-SERVICE-ID>
             </DIAGNOSTIC-CUSTOM-SERVICE-CLASS>
             <DIAGNOSTIC-READ-DATA-BY-IDENTIFIER>
               <SHORT-NAME>Read_VIN</SHORT-NAME>
@@ -242,6 +251,10 @@
               <SHORT-NAME>Special</SHORT-NAME>
               <CUSTOM-SERVICE-CLASS-REF DEST="DIAGNOSTIC-CUSTOM-SERVICE-CLASS">/Demo/Diagnostics/CustomClass</CUSTOM-SERVICE-CLASS-REF>
             </DIAGNOSTIC-CUSTOM-SERVICE-INSTANCE>
+            <DIAGNOSTIC-DE-AUTHENTICATION>
+              <SHORT-NAME>Leave</SHORT-NAME>
+              <ACCESS-PERMISSION-REF DEST="DIAGNOSTIC-ACCESS-PERMISSION">/Demo/Diagnostics/Always</ACCESS-PERMISSION-REF>
+            </DIAGNOSTIC-DE-AUTHENTICATION>
           </ELEMENTS>
         </AR-PACKAGE>
       </AR-PACKAGES>

@@ -92,6 +92,7 @@ func ExampleDatabase_Components() {
 	// 0x22 Read_VIN 0xF190 17 bytes
 	// 0x22 Read_Temperatures 0x1001 4 bytes
 	// 0x2E Write_VIN 0xF190 17 bytes
+	// SPN110 0x00006E []
 	// P0562 0x000562 []
 	// P0115 0x011500 [CoolantSensorOpen CoolantSensorShort]
 	// U0100 0xC10000 [BusOff]

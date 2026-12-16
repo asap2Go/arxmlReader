@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Test data of arxmlReader, written by a script: buses, frames, PDUs, signals and control units -->
-<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_4-2-2.xsd">
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://autosar.org/schema/r4.0 AUTOSAR_00051.xsd">
   <AR-PACKAGES>
     <AR-PACKAGE>
       <SHORT-NAME>Demo</SHORT-NAME>
@@ -802,7 +802,7 @@
                           <FRAME-REF DEST="CAN-FRAME">/Demo/Frames/AuxFrame</FRAME-REF>
                           <CAN-ADDRESSING-MODE>EXTENDED</CAN-ADDRESSING-MODE>
                           <CAN-FRAME-TX-BEHAVIOR>CAN-FD</CAN-FRAME-TX-BEHAVIOR>
-                          <IDENTIFIER>0x18FF1234</IDENTIFIER>
+                          <IDENTIFIER>0x18ff1234</IDENTIFIER>
                         </CAN-FRAME-TRIGGERING>
                         <CAN-FRAME-TRIGGERING>
                           <SHORT-NAME>MuxFrame_Triggering</SHORT-NAME>

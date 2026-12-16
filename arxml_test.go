@@ -34,8 +34,8 @@ func TestFilesAndPaths(t *testing.T) {
 	for _, f := range db.Files {
 		files = append(files, f.Name+" "+f.Schema+" "+f.Root.Name)
 	}
-	if want := []string{"Demo_Types.arxml AUTOSAR_4-2-2.xsd AUTOSAR", "Demo_System.arxml AUTOSAR_4-2-2.xsd AUTOSAR", "Demo_Components.arxml AUTOSAR_4-2-2.xsd AUTOSAR",
-		"Demo_Diagnostics.arxml AUTOSAR_4-2-2.xsd AUTOSAR"}; !reflect.DeepEqual(files, want) {
+	if want := []string{"Demo_Types.arxml AUTOSAR_00051.xsd AUTOSAR", "Demo_System.arxml AUTOSAR_00051.xsd AUTOSAR", "Demo_Components.arxml AUTOSAR_00051.xsd AUTOSAR",
+		"Demo_Diagnostics.arxml AUTOSAR_00051.xsd AUTOSAR"}; !reflect.DeepEqual(files, want) {
 		t.Errorf("files %q", files)
 	}
 	// the test files name three elements that are in none of them
@@ -597,9 +597,6 @@ func TestCommunication(t *testing.T) {
 	if p := extra.Props(); extra.Path() != "/Demo/Signals/Extra" || p.BaseType == nil || p.BaseType.ShortName != "uint8" || p.CompuMethod == nil || p.CompuMethod.ShortName != "CM_Temp" || len(extra.PDUs()) != 0 {
 		t.Errorf("the signal Extra: %+v", p)
 	}
-	if v, ok := (&Signal{Element: snippet(t, "<I-SIGNAL><SHORT-NAME>S</SHORT-NAME><INIT-VALUE><VALUE>7</VALUE></INIT-VALUE></I-SIGNAL>").Find("/S"), db: db}).InitValue(); !ok || v != 7 {
-		t.Errorf("an initial value in the older form: %v", v)
-	}
 	var ecus []string
 	for _, e := range db.ECUs() {
 		ecus = append(ecus, e.ShortName+" "+e.Path())
@@ -874,6 +871,11 @@ func TestComponents(t *testing.T) {
 	if want := []string{"EngineControl.Coolant R", "TempSensor.Out P", "Engine.In R", "Engine.Through P", "EngineControl.Late P"}; !reflect.DeepEqual(users, want) {
 		t.Errorf("the users of Temperature_I: %q", users)
 	}
+	// what is among the ports and is none (no schema has it there) is passed over
+	odd := snippet(t, "<APPLICATION-SW-COMPONENT-TYPE><SHORT-NAME>C</SHORT-NAME><PORTS><PORT-GROUP><SHORT-NAME>G</SHORT-NAME></PORT-GROUP><P-PORT-PROTOTYPE><SHORT-NAME>P</SHORT-NAME></P-PORT-PROTOTYPE></PORTS></APPLICATION-SW-COMPONENT-TYPE>")
+	if ports := odd.Component("/C").Ports(); len(ports) != 1 || ports[0].ShortName != "P" || ports[0].Interface != nil {
+		t.Errorf("the ports beside something else: %+v", ports)
+	}
 }
 
 func TestDiagnostics(t *testing.T) {
@@ -882,8 +884,8 @@ func TestDiagnostics(t *testing.T) {
 	for _, d := range db.DTCs() {
 		codes = append(codes, fmt.Sprintf("%s %s 0x%06X %v %s %v", d.Kind, d.ShortName, d.Value, d.HasValue, d.Severity, d.Events()))
 	}
-	if want := []string{"DIAGNOSTIC-TROUBLE-CODE-OBD P0562 0x000562 true  []", "DIAGNOSTIC-TROUBLE-CODE-UDS P0115 0x011500 true CHECK-AT-NEXT-HALT [CoolantSensorOpen CoolantSensorShort]",
-		"DIAGNOSTIC-TROUBLE-CODE-UDS U0100 0xC10000 true  [BusOff]", "DIAGNOSTIC-TROUBLE-CODE-UDS Unnumbered 0x000000 false  []"}; !reflect.DeepEqual(codes, want) || db.DTCs()[1].Path() != "/Demo/Diagnostics/P0115" {
+	if want := []string{"DIAGNOSTIC-TROUBLE-CODE-J-1939 SPN110 0x00006E true  []", "DIAGNOSTIC-TROUBLE-CODE-OBD P0562 0x000562 true  []", "DIAGNOSTIC-TROUBLE-CODE-UDS P0115 0x011500 true CHECK-AT-NEXT-HALT [CoolantSensorOpen CoolantSensorShort]",
+		"DIAGNOSTIC-TROUBLE-CODE-UDS U0100 0xC10000 true  [BusOff]", "DIAGNOSTIC-TROUBLE-CODE-UDS Unnumbered 0x000000 false  []"}; !reflect.DeepEqual(codes, want) || db.DTCs()[2].Path() != "/Demo/Diagnostics/P0115" {
 		t.Errorf("trouble codes:\n%s", strings.Join(codes, "\n"))
 	}
 	var dids []string
@@ -934,14 +936,16 @@ func TestDiagnostics(t *testing.T) {
 		services = append(services, line+fmt.Sprintf(" %v %v %v", sessions, levels, sessions == nil))
 	}
 	if want := []string{
+		"CUSTOM-SERVICE-CLASS OlderCustom 0xBB [Extended] [Unlocked] false", // the class is the service, as older releases write it
 		"CUSTOM-SERVICE-INSTANCE Special 0xBA [] [] true",
+		"DE-AUTHENTICATION Leave 0x29 [] [] false",
 		"READ-DATA-BY-IDENTIFIER Read_VIN 0x22 did VIN [] [] false",
 		"READ-DATA-BY-IDENTIFIER Read_Temperatures 0x22 did Temperatures [] [] true",
 		"ROUTINE-CONTROL Run_SelfTest 0x31 routine SelfTest [Extended] [Unlocked] false",
 		"SECURITY-ACCESS Unlock 0x27 level Unlocked [] [] false",
 		"SESSION-CONTROL Enter_Extended 0x10 session Extended [] [] false",
 		"WRITE-DATA-BY-IDENTIFIER Write_VIN 0x2E did VIN [Extended] [Unlocked] false",
-	}; !reflect.DeepEqual(services, want) || db.DiagServices()[1].Path() != "/Demo/Diagnostics/Read_VIN" {
+	}; !reflect.DeepEqual(services, want) || db.DiagServices()[3].Path() != "/Demo/Diagnostics/Read_VIN" {
 		t.Errorf("services:\n%s", strings.Join(services, "\n"))
 	}
 }

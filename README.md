@@ -143,11 +143,17 @@ three runs in turns with the first version:
 The benchmarks are in `bench_test.go`; the numbers of another machine differ.
 
 ## Scope
-- **The schema was not at hand.** The views were written from the names of the elements of
-  AUTOSAR release 4 and are tested with files that were written for the tests; these files have
-  not been checked against the schema of AUTOSAR, and no file of a real project has been read
-  yet. The part below the views (trees, paths, references) depends on no name of the schema but
+- **Checked against the schema, not yet against files of a project.** The four test files are
+  valid against the schema of release R22-11 (`AUTOSAR_00051.xsd`), and against those of 4.2.2
+  and 4.3.1 but for the two kinds of element these do not have yet. Every child a view asks an
+  element for was held against the three schemas while the tests ran; what was not in them is
+  corrected. No file of a real project has been read yet, so forms that the schema allows and
+  the test files do not use may still be missing.
+- The part below the views (trees, paths, references) depends on no name of the schema but
   `SHORT-NAME`, `DEST`, `AR-PACKAGE` and `REFERENCE-BASE`.
+- A diagnostic service of the manufacturer is an element that names its class
+  (`DIAGNOSTIC-CUSTOM-SERVICE-INSTANCE`); 4.2.2 and 4.3.1 have the class alone, which is then
+  listed as the service.
 - Of several variants the first is read; variation points are not evaluated.
 - Numbers are floats: a value of more than 53 bits loses its last bits in a conversion (the bits
   of a signal are exact up to 64, see `SignalMapping.Raw`).
@@ -158,6 +164,8 @@ The benchmarks are in `bench_test.go`; the numbers of another machine differ.
 ## Tests
 - The tests read the files of a made-up control unit (`testdata`) and constructed cases
   (`arxml_test.go`).
+- The schema of AUTOSAR is not part of the repository. With a copy of it the test files are
+  checked like this: `xmllint --noout --schema AUTOSAR_00051.xsd testdata/*.arxml`.
 - `ARXML_FILES` reads further files and folders and reports what they hold:
   `ARXML_FILES="a.arxml;folder" go test -run TestExternalFiles -v`.
 - The fast reader is held against the decoder of the standard library with the test files and a

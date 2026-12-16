@@ -530,11 +530,7 @@ func (s *Signal) props() *DataProps {
 // first sent (INIT-VALUE); ok is false if the file gives none or one
 // that is no number.
 func (s *Signal) InitValue() (float64, bool) {
-	init := s.Element.Child("INIT-VALUE")
-	if v, ok := number(init.Child("NUMERICAL-VALUE-SPECIFICATION").Child("VALUE")); ok {
-		return v, true
-	}
-	return number(init.Child("VALUE"))
+	return number(s.Element.Child("INIT-VALUE").Child("NUMERICAL-VALUE-SPECIFICATION").Child("VALUE"))
 }
 
 // PDUs returns the PDUs the signal is sent in.
